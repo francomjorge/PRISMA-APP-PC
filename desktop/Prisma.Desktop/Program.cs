@@ -34,7 +34,7 @@ internal static class Program
             };
             Application.Run(form);return code;
         }
-        Application.Run(new MainForm());
+        Application.Run(new WorkspaceForm());
         return 0;
     }
 
@@ -72,7 +72,7 @@ internal static class Program
         },cts.Token);
         int frames=0;using(var camera=new MjpegClient())await foreach(var b in camera.Frames(new Uri($"http://127.0.0.1:{port}/stream"),cts.Token)){if(!b.SequenceEqual(jpeg))throw new IOException("JPEG alterado");frames++;}
         await server;if(frames!=2)throw new IOException("MJPEG self-test: "+frames);
-        return new{build="DESKTOP03",pass=true,models=tests,mjpegFrames=frames};
+        return new{build="DESKTOP04",pass=true,models=tests,mjpegFrames=frames};
     }
 }
 
@@ -134,9 +134,14 @@ internal sealed class MainForm:Form
     long lastStats;
     double rxFps,infFps,paintFps,decodeMs;
     readonly List<object> samples=[];
+    internal event Action? FullscreenRequested;
+    internal string SourceAddress => address.Text;
+    internal void ConfigureSource(string value){address.Text=value;}
+    internal void SessionDebug()=>ToggleDebug();
+    internal async Task StopSession(){closing=true;timer.Stop();await Disconnect();timer.Dispose();self.Dispose();}
     public MainForm()
     {
-        Text="PRISMA PSYCHO CAM · DESKTOP03";
+        Text="PRISMA PSYCHO CAM · DESKTOP04";
         BackColor=Color.FromArgb(13,15,19);ForeColor=Ink;Font=new Font("Segoe UI",10);
         MinimumSize=new Size(780,450);Size=new Size(1180,780);StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;
         model.Items.AddRange(new object[]{"eyeballs","four","pandas"});model.SelectedIndex=0;
@@ -312,6 +317,7 @@ internal sealed class MainForm:Form
     }
     void ToggleFull()
     {
+        if(FullscreenRequested!=null){FullscreenRequested();return;}
         if(!full){oldBounds=Bounds;oldState=WindowState;WindowState=FormWindowState.Normal;FormBorderStyle=FormBorderStyle.None;Bounds=Screen.FromControl(this).Bounds;TopMost=true;bar.Visible=sidebar.Visible=status.Visible=diagnosticPanel.Visible=false;layout.ColumnStyles[1].Width=0;layout.RowStyles[3].Height=0;layout.Padding=new Padding(0);full=true;}
         else{TopMost=false;FormBorderStyle=FormBorderStyle.Sizable;Bounds=oldBounds;WindowState=oldState;bar.Visible=sidebar.Visible=status.Visible=true;layout.ColumnStyles[1].Width=304;layout.Padding=new Padding(10);full=false;diagnosticPanel.Visible=debugVisible;layout.RowStyles[3].Height=debugVisible?240:0;}
         canvas.Focus();
@@ -326,7 +332,7 @@ internal sealed class MainForm:Form
         var age=f==null?-1:Stopwatch.GetElapsedTime(f.ReceivedAt).TotalMilliseconds;
         var dreamAge=r==null?-1:Stopwatch.GetElapsedTime(r.CompletedAt).TotalMilliseconds;
         var latency=r==null?-1:Stopwatch.GetElapsedTime(r.ReceivedAt,r.CompletedAt).TotalMilliseconds;
-        return $"PRISMA DESKTOP03 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
+        return $"PRISMA DESKTOP04 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
           $"SOURCE {resolvedEndpoint} | {previewW}x{previewH} | {streamState} | {kbps:F0} kbps\r\n"+
           $"RX {rxFps:F1} fps ({rxCount}) | INFERENCE {infFps:F1} fps ({inferCount}) | PAINT {paintFps:F1} fps | OUT applied {shownResults}\r\n"+
           $"MODEL {o?.Model} | {o?.Width}x{o?.Height} | {provider} | mode {(o?.Effect==true?"DNET":"ORIGINAL")} | controls {string.Join(", ",o?.Controls??Array.Empty<float>())}\r\n"+
@@ -338,8 +344,8 @@ internal sealed class MainForm:Form
     }
     void Save()
     {
-        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP03.json"};
-        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP03",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
+        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP04.json"};
+        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP04",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
     }
 }
 internal sealed class View:Control
