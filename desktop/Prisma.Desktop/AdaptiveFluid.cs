@@ -22,10 +22,21 @@ internal sealed class AdaptiveFluid
         for(int i=0;i<a.Length;i+=17){sum+=Math.Abs(a[i]-b[i]);n++;}
         return Math.Clamp((float)(sum/n)*4,0,1);
     }
+    // Source-over weights preserving the total requested overlay opacity.
+    internal static float PriorOpacity(float alpha,float t)
+    {
+        alpha=Math.Clamp(alpha,0,1);t=Math.Clamp(t,0,1);
+        float denominator=1-alpha*t;
+        return denominator<=0?0:alpha*(1-t)/denominator;
+    }
     internal static void SelfTest()
     {
         if(Ease(-1)!=0||Ease(1)!=1||Ease(.5f)!=.5f)throw new Exception("AFX ease");
         if(Difference(new float[64],new float[64])!=0||Difference(new float[64],Enumerable.Repeat(1f,64).ToArray())!=1)throw new Exception("AFX difference");
+        foreach(float alpha in new[]{0f,.5f,1f})foreach(float t in new[]{0f,.25f,.5f,1f}){
+            float current=alpha*t,prior=PriorOpacity(alpha,t);
+            if(Math.Abs(current+(1-current)*prior-alpha)>1e-5f)throw new Exception("AFX opacity conservation");
+        }
         var f=new AdaptiveFluid();f.Begin(1);if(f.DurationMs!=30)throw new Exception("AFX cut");
     }
 }
