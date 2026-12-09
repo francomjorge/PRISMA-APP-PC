@@ -39,10 +39,21 @@ def load(name,out):
     opts=ort.SessionOptions();opts.intra_op_num_threads=4
     ref=ort.InferenceSession(raw,sess_options=opts,providers=["CPUExecutionProvider"])
     wrapped=ort.InferenceSession(str(path),sess_options=opts,providers=["CPUExecutionProvider"])
+    # Native upstream parity at 224x224, then parity with only I/O shape metadata relaxed.
+    relaxed=onnx.load_model_from_string(raw)
+    for v in list(relaxed.graph.input)+list(relaxed.graph.output):
+        if v.name not in (original_in,original_out): continue
+        for axis,label in ((2,"height"),(3,"width")):
+            dim=v.type.tensor_type.shape.dim[axis]
+            dim.ClearField("dim_value")
+            dim.dim_param=label
+    onnx.checker.check_model(relaxed)
+    dynamic_ref=ort.InferenceSession(relaxed.SerializeToString(),sess_options=opts,providers=["CPUExecutionProvider"])
     rng=np.random.default_rng(123)
-    for w,hgt in [(32,24),(256,192),(512,384)]:
+    for w,hgt in [(224,224),(32,24),(256,192),(512,384)]:
         x=rng.random((1,3,hgt,w),dtype=np.float32)
-        expected=np.clip(ref.run(None,{original_in:x*255})[0]/255,0,1)
+        baseline=ref if (w,hgt)==(224,224) else dynamic_ref
+        expected=np.clip(baseline.run(None,{original_in:x*255})[0]/255,0,1)
         actual=wrapped.run(None,{rgb:x})[0]
         assert actual.shape==x.shape and np.isfinite(actual).all()
         assert np.max(np.abs(expected-actual))<1e-4
