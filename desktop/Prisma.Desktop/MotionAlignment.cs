@@ -39,6 +39,47 @@ internal static class MotionAlignment
         // measuring scene-wide motion: a single changed sampled pixel can
         // disproportionately suppress history in otherwise static regions.
         int plane=w*h;double total=0;int count=0;
+        // Cache the exact R16 per-pixel residual once; pooled storage avoids a new
+        // full-frame allocation per inference. Only the valid overlap is read.
+        int x0=Math.Max(0,-m.X),x1=Math.Min(w,w-m.X);
+        int y0=Math.Max(0,-m.Y),y1=Math.Min(h,h-m.Y);
+        var residuals=System.Buffers.ArrayPool<float>.Shared.Rent(plane);
+        try{
+        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
+            int a=y*w+x,b=(y+m.Y)*w+x+m.X;
+            float residual=0;
+            for(int c=0;c<3;c++){
+                float d=Math.Abs(source[c*plane+a]-priorSource[c*plane+b]);
+                total+=d;residual+=d/3;
+            }
+            residuals[a]=residual;count+=3;
+        }
+        float motion=count>0?(float)(total/count):1;
+        float weight=Math.Clamp(strength,0,.75f)*Math.Clamp(1-motion/.12f,0,1);
+        if(weight<=0)return (current,motion,0,m.X,m.Y);
+        var output=(float[])current.Clone();
+        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
+            int a=y*w+x,b=(y+m.Y)*w+x+m.X;
+            float local=weight*Math.Clamp(1-residuals[a]/.15f,0,1);
+            for(int yy=Math.Max(y0,y-1);yy<=Math.Min(y1-1,y+1)&&local>0;yy++)
+            for(int xx=Math.Max(x0,x-1);xx<=Math.Min(x1-1,x+1)&&local>0;xx++)
+                local=Math.Min(local,weight*Math.Clamp(1-residuals[yy*w+xx]/.15f,0,1));
+            for(int c=0;c<3;c++){int i=c*plane+a;output[i]=current[i]+(prior[c*plane+b]-current[i])*local;}
+        }
+        return (output,motion,weight,m.X,m.Y);
+        }finally{System.Buffers.ArrayPool<float>.Shared.Return(residuals);}
+    }
+    private static (float[] Pixels,float Motion,float Weight,int X,int Y) ReferenceApply(float[] current,float[]? prior,float[] source,float[]? priorSource,int w,int h,float strength,bool align)
+    {
+        if(!align||strength<=0||prior==null||priorSource==null||prior.Length!=current.Length||source.Length!=current.Length||priorSource.Length!=source.Length||current.Length!=3*w*h){
+            var old=TemporalStability.Apply(current,prior,source,priorSource,strength);return (old.Pixels,old.Motion,old.Weight,0,0);
+        }
+        var m=Estimate(source,priorSource,w,h);
+        // Even without accepted translation, reject local changes instead of blending globally.
+        // Sparse search scores are suitable for choosing a shift, not for
+        // measuring scene-wide motion: a single changed sampled pixel can
+        // disproportionately suppress history in otherwise static regions.
+        int plane=w*h;double total=0;int count=0;
         for(int y=0;y<h;y++)for(int x=0;x<w;x++){
             int px=x+m.X,py=y+m.Y;if(px<0||px>=w||py<0||py>=h)continue;
             int a=y*w+x,b=py*w+px;
@@ -82,6 +123,23 @@ internal static class MotionAlignment
         var offGrid=(float[])flat.Clone();for(int c=0;c<3;c++)offGrid[c*p+11*w+11]=1;
         var off=Apply(neural,old,offGrid,flat,w,h,.5f,true);
         if(Math.Abs(off.Weight-local.Weight)>1e-6f||off.Pixels[11*w+12]!=.2f)throw new Exception("Motion sampling phase invariance");
+        // Compare the optimized path against the unmodified R16 reference.
+        foreach(int width in new[]{32,256}){
+            int height=width*3/4,n=width*height;
+            var prev=new float[3*n];var cur=new float[3*n];var nn=new float[3*n];var pp=new float[3*n];
+            for(int i=0;i<prev.Length;i++){prev[i]=(float)rng.NextDouble();nn[i]=(float)rng.NextDouble();pp[i]=(float)rng.NextDouble();}
+            foreach(int dx in new[]{-4,0,4}){
+                for(int c=0;c<3;c++)for(int y=0;y<height;y++)for(int x=0;x<width;x++)
+                    cur[c*n+y*width+x]=prev[c*n+y*width+Math.Clamp(x+dx,0,width-1)];
+                cur[n/2]=1-cur[n/2];
+                foreach(float strength in new[]{0f,.35f,.75f}){
+                    var fast=Apply(nn,pp,cur,prev,width,height,strength,true);
+                    var reference=ReferenceApply(nn,pp,cur,prev,width,height,strength,true);
+                    if(fast.X!=reference.X||fast.Y!=reference.Y||fast.Motion!=reference.Motion||fast.Weight!=reference.Weight||!fast.Pixels.SequenceEqual(reference.Pixels))
+                        throw new Exception("Motion cached residual equivalence");
+                }
+            }
+        }
         var b=Apply(neural,old,source,prior,w,h,.5f,false);var legacy=TemporalStability.Apply(neural,old,source,prior,.5f);
         if(!b.Pixels.SequenceEqual(legacy.Pixels)||b.Weight!=legacy.Weight)throw new Exception("Motion legacy");
     }
