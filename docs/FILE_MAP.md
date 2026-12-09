@@ -35,3 +35,23 @@ All paths below are planned unless explicitly marked existing. Update this map a
 | .github/workflows/windows.yml | Build/test/package Windows x64 | release validation |
 
 Companion headers are created with implementation where needed; list them individually when created. No planned path is a claim of implemented code. DLL interfaces must not expose STL containers, C++ exceptions or ambiguous memory ownership across ABI boundaries. Document device protocols only after verification. No appliance firmware changes.
+
+
+## Implemented managed desktop prototype (DESKTOP02)
+The C++/C ABI layout above remains the future native-plugin design, not an implemented interface. The current portable WinForms x64 application uses managed DLL boundaries. Firmware is out of scope.
+
+| Path | Responsibility and contract |
+|---|---|
+| desktop/Prisma.Camera/MjpegClient.cs | HTTP multipart client, immutable JPEG byte arrays, cancellation and bounded length; independent of UI. |
+| desktop/Prisma.Camera/Prisma.Camera.csproj | Camera DLL build. |
+| desktop/Prisma.DreamNet/Engine.cs | One ORT session owned by inference worker; FP32 NCHW input, model metadata and controls, synchronous completion and error propagation. |
+| desktop/Prisma.DreamNet/Prisma.DreamNet.csproj | DirectML/ORT dependency and x64 build. |
+| desktop/Prisma.Effects/Images.cs | JPEG decoding, crop/resampling, tensor conversion and CPU feedback; bitmap owner disposes. |
+| desktop/Prisma.Effects/Prisma.Effects.csproj | Effects DLL build. |
+| desktop/Prisma.Desktop/Program.cs | Host, sidebar, fullscreen, single camera session, latest-frame mailbox, inference task, diagnostic panel and UI self-test. UI thread owns presented bitmaps; worker owns ORT session; published arrays immutable. |
+| desktop/Prisma.Desktop/Prisma.Desktop.csproj | Self-contained WinForms x64 host. |
+| desktop/tools/export_dnw.py | Pinned DNW conversion and independent numerical validation. |
+| desktop/README-DESKTOP01.txt | Current operator instructions (DESKTOP02). |
+| .github/workflows/desktop02.yml | Windows build, model and UI tests, portable artifact. |
+
+DESKTOP02 proves one camera session first. Multi-appliance and composition requirements in the other documents remain planned. No C ABI compatibility promised by the managed assemblies.
