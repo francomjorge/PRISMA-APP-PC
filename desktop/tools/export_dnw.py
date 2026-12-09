@@ -27,7 +27,7 @@ def unpack(op,gpu):
     b=op['biasOffset']*4
     return weights,gpu[b:b+oc].copy()
 def export(path,target,dilation=1):
-    name=path.stem if dilation==1 else path.stem+'-native2'
+    model_name=path.stem if dilation==1 else path.stem+'-native2'
     header,gpu,cpu=read(path)
     nodes=[];initializers=[];counter=0
     def const(v):
@@ -73,7 +73,7 @@ def export(path,target,dilation=1):
         node('Identity',[value],out)
     graph=h.make_graph(nodes,'DreamNet-'+path.stem,inputs,[h.make_tensor_value_info(header['outputName'],T.FLOAT,[1,3,'out_height','out_width'])],initializers)
     model=h.make_model(graph,opset_imports=[h.make_opsetid('',13)],producer_name='PRISMA-DNW-export',ir_version=8)
-    onnx.checker.check_model(model);onnx.save(model,target/(name+'.onnx'))
+    onnx.checker.check_model(model);onnx.save(model,target/(model_name+'.onnx'))
     # Independent NumPy evaluator of the DNW, including non-default controls.
     rng=np.random.default_rng(12345);x=rng.random((1,3,24,32),dtype=np.float32)
     vector=np.array([[c['min']+.37*(c['max']-c['min']) for c in controls]],np.float32)
@@ -102,15 +102,15 @@ def export(path,target,dilation=1):
         else:q=np.repeat(np.repeat(a,op['scale'],axis=2),op['scale'],axis=3)
         v[op['out']]=q
     opts=ort.SessionOptions();opts.intra_op_num_threads=2
-    session=ort.InferenceSession(str(target/(name+'.onnx')),sess_options=opts,providers=['CPUExecutionProvider'])
+    session=ort.InferenceSession(str(target/(model_name+'.onnx')),sess_options=opts,providers=['CPUExecutionProvider'])
     feed={header['inputName']:x}
     if condition:feed['controls']=vector
     actual=session.run(None,feed)[0];expected=v[header['outputName']]
     err=np.abs(actual-expected);mx=float(err.max());rms=float(np.sqrt(np.mean(err**2)))
     assert np.isfinite(actual).all() and mx<.01 and rms<.002,(path,mx,rms)
     meta={'name':header['name']+(' Native Scale x2' if dilation>1 else ''),'dilation':dilation,'input':header['inputName'],'output':header['outputName'],'controls':controls,'dnw_sha256':HASHES[path.stem],'validation':{'max':mx,'rms':rms}}
-    (target/(name+'.json')).write_text(json.dumps(meta,indent=2),encoding='utf8')
-    print('DNW_ONNX_PASS',name,mx,rms)
+    (target/(model_name+'.json')).write_text(json.dumps(meta,indent=2),encoding='utf8')
+    print('DNW_ONNX_PASS',model_name,mx,rms)
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('source',type=Path);p.add_argument('out',type=Path);args=p.parse_args();args.out.mkdir(parents=True,exist_ok=True)
     for name in HASHES:export(args.source/(name+'.dnw'),args.out)
