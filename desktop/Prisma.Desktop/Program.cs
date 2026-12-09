@@ -54,6 +54,7 @@ internal static class Program
         var tests=new List<object>();
         Endpoint.SelfTest();
         Images.SamplingSelfTest();
+        TemporalStability.SelfTest();
         AdaptiveFluid.SelfTest();
         ResourceBus.SelfTest();
         CompositionView.SelfTest();
@@ -93,16 +94,16 @@ internal static class Program
         },cts.Token);
         int frames=0;using(var camera=new MjpegClient())await foreach(var b in camera.Frames(new Uri($"http://127.0.0.1:{port}/stream"),cts.Token)){if(!b.SequenceEqual(jpeg))throw new IOException("JPEG alterado");frames++;}
         await server;if(frames!=2)throw new IOException("MJPEG self-test: "+frames);
-        return new{build="DESKTOP06-R13",pass=true,models=tests,mjpegFrames=frames};
+        return new{build="DESKTOP06-R14",pass=true,models=tests,mjpegFrames=frames};
     }
 }
 
 internal sealed record Frame(byte[] Jpeg,long Sequence,long ReceivedAt);
-internal sealed record Result(float[] Pixels,int Width,int Height,string Key,double InferenceMs,double TotalMs,long FrameId,long ReceivedAt,long CompletedAt,double Delta,float Min,float Max,double PrepMs,float Motion,double DetailMs,double UpscaleMs,double MotifMs);
-internal sealed record Options(string Model,int Width,int Height,bool Dml,bool AutoFallback,bool Effect,int Rate,float Mix,float Feedback,float Zoom,float[] Controls,int Reset,bool Adaptive,float Detail,int OutputWidth,int OutputHeight,float Refine,float Motif,bool HighQuality)
+internal sealed record Result(float[] Pixels,int Width,int Height,string Key,double InferenceMs,double TotalMs,long FrameId,long ReceivedAt,long CompletedAt,double Delta,float Min,float Max,double PrepMs,float Motion,double DetailMs,double UpscaleMs,double MotifMs,float TemporalMotion,float TemporalWeight,double TemporalMs);
+internal sealed record Options(string Model,int Width,int Height,bool Dml,bool AutoFallback,bool Effect,int Rate,float Mix,float Feedback,float Zoom,float[] Controls,int Reset,bool Adaptive,float Detail,int OutputWidth,int OutputHeight,float Refine,float Motif,bool HighQuality,float Temporal)
 {
     public string SessionKey=>$"{Model}|{Width}x{Height}|{Dml}|{AutoFallback}";
-    public string Key=>SessionKey+"|"+string.Join(",",Controls.Select(v=>v.ToString("R",System.Globalization.CultureInfo.InvariantCulture)))+"|"+Feedback.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Zoom.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Reset+"|"+Detail.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+OutputWidth+"x"+OutputHeight+"|"+Refine.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Motif.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+HighQuality;
+    public string Key=>SessionKey+"|"+string.Join(",",Controls.Select(v=>v.ToString("R",System.Globalization.CultureInfo.InvariantCulture)))+"|"+Feedback.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Zoom.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Reset+"|"+Detail.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+OutputWidth+"x"+OutputHeight+"|"+Refine.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Motif.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+HighQuality+"|"+Temporal.ToString("R",System.Globalization.CultureInfo.InvariantCulture);
 }
 internal sealed class MainForm:Form
 {
@@ -114,6 +115,7 @@ internal sealed class MainForm:Form
     readonly CheckBox hdPresentation=new(){Text="Presentación HD · bordes protegidos",Checked=true,AutoSize=true};
     readonly CheckBox highQuality=new(){Text="Muestreo HD bicúbico",Checked=true,AutoSize=true};
     readonly CheckBox scaleLock=new(){Text="Scale Lock · estructura 128",Checked=false,AutoSize=true};
+    readonly NumericUpDown temporal=new(){Minimum=0,Maximum=75,Value=0,Width=55};
     readonly NumericUpDown motif=new(){Minimum=0,Maximum=100,Value=0,Width=55};
     readonly NumericUpDown refine=new(){Minimum=0,Maximum=100,Value=0,Width=55};
     readonly NumericUpDown detail=new(){Minimum=0,Maximum=100,Value=0,Width=55};
@@ -172,7 +174,7 @@ internal sealed class MainForm:Form
     internal async Task StopSession(){closing=true;timer.Stop();await Disconnect();timer.Dispose();self.Dispose();}
     public MainForm()
     {
-        Text="PRISMA PSYCHO CAM · DESKTOP06-R13";
+        Text="PRISMA PSYCHO CAM · DESKTOP06-R14";
         BackColor=Color.FromArgb(13,15,19);ForeColor=Ink;Font=new Font("Segoe UI",10);
         MinimumSize=new Size(780,450);Size=new Size(1180,780);StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;
         model.Items.AddRange(new object[]{"eyeballs","eyeballs-native2","eyeballs-native2-core","eyeballs-native2-encoder","four","pandas","candy","rain-princess"});model.SelectedIndex=0;
@@ -185,7 +187,7 @@ internal sealed class MainForm:Form
         foreach(var b in new[]{connect,demo,fullscreen,debugButton}){Style(b);bar.Controls.Add(b);}
         Heading("01   MOTOR");Add("Modo visual",mode);Add("Modelo neuronal",model);Add("Backend de inferencia",backend);Add("Resolución neuronal / salida (px)",size);sidebar.Controls.Add(highQuality);sidebar.Controls.Add(hdPresentation);sidebar.Controls.Add(scaleLock);Add("Scale Lock · Refinamiento %",refine);Add("Nitidez de motivos %",motif);
         Style(startEffect);startEffect.BackColor=Color.FromArgb(24,90,79);startEffect.Width=250;sidebar.Controls.Add(startEffect);sidebar.Controls.Add(stage);
-        Heading("02   COMPOSICIÓN");Add("Inferencias/s · 0 HOLD",rate);Add("Mezcla %",mix);Add("Feedback %",feedback);Add("Zoom %",zoom);Add("Detalle de imagen %",detail);Style(reset);sidebar.Controls.Add(reset);
+        Heading("02   COMPOSICIÓN");Add("Inferencias/s · 0 HOLD",rate);Add("Mezcla %",mix);Add("Feedback %",feedback);Add("Estabilidad temporal %",temporal);Add("Zoom %",zoom);Add("Detalle de imagen %",detail);Style(reset);sidebar.Controls.Add(reset);
         Heading("03   CONTROLES DEL MODELO");sidebar.Controls.Add(controls);Heading("04   SESIÓN");Style(save);sidebar.Controls.Add(save);
         sidebar.BackColor=Surface;controls.Padding=new Padding(0);bar.Padding=new Padding(6);status.ForeColor=Accent;
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,304));
@@ -200,7 +202,7 @@ internal sealed class MainForm:Form
         scaleLock.CheckedChanged+=(_,_)=>Publish();
         highQuality.CheckedChanged+=(_,_)=>Publish();
         hdPresentation.CheckedChanged+=(_,_)=>{canvas.HdPresentation=hdPresentation.Checked;canvas.Invalidate();};
-        foreach(var n in new[]{rate,mix,feedback,zoom,detail,refine,motif})n.ValueChanged+=(_,_)=>Publish();
+        foreach(var n in new[]{rate,mix,feedback,zoom,detail,refine,motif,temporal})n.ValueChanged+=(_,_)=>Publish();
         connect.Click+=async(_,_)=>{connect.Enabled=false;try{if(stop!=null)await Disconnect();else Connect();}catch(Exception e){Failure("Dirección/conexión",e);MessageBox.Show(this,e.Message,"Conexión",MessageBoxButtons.OK,MessageBoxIcon.Warning);}finally{connect.Enabled=true;}};
         demo.Click+=async(_,_)=>{if(stop!=null)return;demo.Enabled=false;try{StartDemo();}catch(Exception e){Failure("Demo",e);demo.Enabled=true;}await Task.CompletedTask;};
         fullscreen.Click+=(_,_)=>ToggleFull();canvas.DoubleClick+=(_,_)=>ToggleFull();
@@ -311,7 +313,7 @@ internal sealed class MainForm:Form
         if(initializing)return;
         int ow=int.Parse(size.Text);int oh=Math.Max(64,(int)Math.Round(ow*.75/8)*8);
         int w=scaleLock.Checked&&mode.Text!="ORIGINAL"?Math.Min(128,ow):ow;int h=Math.Max(64,(int)Math.Round(w*.75/8)*8);
-        var o=new Options(model.Text,w,h,backend.Text!="CPU",backend.Text=="Auto (GPU/CPU)",mode.Text!="ORIGINAL",(int)rate.Value,(float)mix.Value/100,(float)feedback.Value/100,(float)zoom.Value/100,modelControls.Select(x=>(float)x.Input.Value).ToArray(),resetId,mode.Text=="AFX",(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)detail.Value/100:0,ow,oh,w<ow?(float)refine.Value/100:0,(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)motif.Value/100:0,highQuality.Checked);
+        var o=new Options(model.Text,w,h,backend.Text!="CPU",backend.Text=="Auto (GPU/CPU)",mode.Text!="ORIGINAL",(int)rate.Value,(float)mix.Value/100,(float)feedback.Value/100,(float)zoom.Value/100,modelControls.Select(x=>(float)x.Input.Value).ToArray(),resetId,mode.Text=="AFX",(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)detail.Value/100:0,ow,oh,w<ow?(float)refine.Value/100:0,(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)motif.Value/100:0,highQuality.Checked,(float)temporal.Value/100);
         Volatile.Write(ref opts,o);canvas.Effect=o.Effect;canvas.Adaptive=mode.Text=="AFX";timer.Interval=canvas.Adaptive?16:33;canvas.Mix=o.Mix;canvas.HdPresentation=hdPresentation.Checked;canvas.Invalidate();
     }
     void Connect()
@@ -383,12 +385,12 @@ internal sealed class MainForm:Form
     }
     async Task Process(CancellationToken ct)
     {
-        Engine? engine=null;string sessionKey="",lastKey="",failedKey="";long lastSeq=-1;float[]? previous=null,previousSource=null;long previousRun=0;
+        Engine? engine=null;string sessionKey="",lastKey="",failedKey="";long lastSeq=-1;float[]? previous=null,previousSource=null;long previousRun=0;float[]? temporalPrior=null,temporalSource=null;long temporalAt=0;
         try{
             while(!ct.IsCancellationRequested){
                 var o=Volatile.Read(ref opts);var f=Volatile.Read(ref latest);
                 if(o?.Effect==true&&f is null&&phase!="WAIT_FRAME")Phase("WAIT_FRAME","DNET solicitado · esperando JPEG");
-                if(o is null||f is null||!o.Effect){if(o?.Effect==false){if(phase!="ORIGINAL")Phase("ORIGINAL","ORIGINAL · sin inferencia");previous=null;lastKey="";failedKey="";}await Task.Delay(20,ct);continue;}
+                if(o is null||f is null||!o.Effect){if(o?.Effect==false){if(phase!="ORIGINAL")Phase("ORIGINAL","ORIGINAL · sin inferencia");previous=null;temporalPrior=temporalSource=null;lastKey="";failedKey="";}await Task.Delay(20,ct);continue;}
                 string key=o.Key;bool changed=key!=lastKey;
                 if(failedKey==key){await Task.Delay(100,ct);continue;}
                 if(!changed&&(o.Rate==0||f.Sequence==lastSeq||Stopwatch.GetElapsedTime(previousRun).TotalMilliseconds<1000.0/o.Rate)){await Task.Delay(10,ct);continue;}
@@ -400,7 +402,7 @@ internal sealed class MainForm:Form
                         catch(Exception e)when(o.Dml&&o.AutoFallback){Failure("Inicialización DirectML",e);Phase("CPU_FALLBACK","DirectML falló · probando CPU");engine=new Engine(file,o.Width,o.Height,false);}
                         loadMs=Stopwatch.GetElapsedTime(t).TotalMilliseconds;provider=engine.Provider;sessionKey=o.SessionKey;changed=true;Event("Modelo listo · "+provider+" · "+loadMs.ToString("F1")+" ms");
                     }
-                    if(changed){previous=null;previousSource=null;lastError=provider=="CPU"&&o.Dml?lastError:"";if(lastError.Length==0)failureDetail="";}
+                    if(changed){previous=null;previousSource=null;temporalPrior=temporalSource=null;lastError=provider=="CPU"&&o.Dml?lastError:"";if(lastError.Length==0)failureDetail="";}
                     if(changed||lastSeq<0)Phase("PREPROCESS","Preparando tensor RGB");
                     previousRun=Stopwatch.GetTimestamp();var begin=previousRun;
                     using var b=Images.Decode(f.Jpeg);var a=Images.ToTensor(b,o.Width,o.Height,o.HighQuality);var original=previous!=null&&previous.Length==a.Length&&o.Feedback>0?(float[])a.Clone():a;Images.Feedback(a,previous,o.Width,o.Height,o.Feedback,o.Zoom);
@@ -415,6 +417,11 @@ internal sealed class MainForm:Form
                     long detailStart=Stopwatch.GetTimestamp();
                     var output=o.Detail>0?AdaptiveDetail.Apply(original,r.pixels,o.Width,o.Height,o.Detail):r.pixels;
                     double detailMs=o.Detail>0?Stopwatch.GetElapsedTime(detailStart).TotalMilliseconds:0;
+                    long temporalStart=Stopwatch.GetTimestamp();
+                    if(temporalAt!=0&&Stopwatch.GetElapsedTime(temporalAt,f.ReceivedAt).TotalMilliseconds>1500)temporalPrior=temporalSource=null;
+                    var stabilized=TemporalStability.Apply(output,temporalPrior,original,temporalSource,o.Temporal);
+                    output=stabilized.Pixels;temporalPrior=o.Temporal>0?output:null;temporalSource=o.Temporal>0?original:null;temporalAt=f.ReceivedAt;
+                    double temporalMs=o.Temporal>0?Stopwatch.GetElapsedTime(temporalStart).TotalMilliseconds:0;
                     double delta=0;float mn=1,mx=0;for(int i=0;i<output.Length;i++){float v=output[i];delta+=Math.Abs(v-original[i]);mn=Math.Min(mn,v);mx=Math.Max(mx,v);}delta=255*delta/r.pixels.Length;
                     if(lastSeq>=0)Interlocked.Add(ref skippedInference,Math.Max(0,f.Sequence-lastSeq-1));
                     long upscaleStart=Stopwatch.GetTimestamp();
@@ -426,11 +433,11 @@ internal sealed class MainForm:Form
                     long motifStart=Stopwatch.GetTimestamp();
                     if(o.Motif>0)output=MotifDetail.Apply(output,o.OutputWidth,o.OutputHeight,o.Motif);
                     double motifMs=o.Motif>0?Stopwatch.GetElapsedTime(motifStart).TotalMilliseconds:0;
-                    Volatile.Write(ref result,new Result(output,o.OutputWidth,o.OutputHeight,key,r.milliseconds,Stopwatch.GetElapsedTime(begin).TotalMilliseconds,f.Sequence,f.ReceivedAt,Stopwatch.GetTimestamp(),delta,mn,mx,prep,motion,detailMs,upscaleMs,motifMs));
+                    Volatile.Write(ref result,new Result(output,o.OutputWidth,o.OutputHeight,key,r.milliseconds,Stopwatch.GetElapsedTime(begin).TotalMilliseconds,f.Sequence,f.ReceivedAt,Stopwatch.GetTimestamp(),delta,mn,mx,prep,motion,detailMs,upscaleMs,motifMs,stabilized.Motion,stabilized.Weight,temporalMs));
                     if(changed||lastSeq<0)Event("Salida neuronal válida · delta "+delta.ToString("F2")+" /255 · "+r.milliseconds.ToString("F1")+" ms");
                     engineState=provider+" · salida válida";phase="OUTPUT";Interlocked.Exchange(ref stageAt,Stopwatch.GetTimestamp());
                     Interlocked.Increment(ref inferCount);lastSeq=f.Sequence;lastKey=key;failedKey="";
-                }catch(Exception e){Failure(phase,e);Phase("ERROR","DNET falló · "+lastError);failedKey=key;engine?.Dispose();engine=null;previous=null;}
+                }catch(Exception e){Failure(phase,e);Phase("ERROR","DNET falló · "+lastError);failedKey=key;engine?.Dispose();engine=null;previous=null;temporalPrior=temporalSource=null;}
                 await Task.Yield();
             }
         }catch(OperationCanceledException)when(ct.IsCancellationRequested){}finally{engine?.Dispose();}
@@ -476,7 +483,7 @@ internal sealed class MainForm:Form
         var age=f==null?-1:Stopwatch.GetElapsedTime(f.ReceivedAt).TotalMilliseconds;
         var dreamAge=r==null?-1:Stopwatch.GetElapsedTime(r.CompletedAt).TotalMilliseconds;
         var latency=r==null?-1:Stopwatch.GetElapsedTime(r.ReceivedAt,r.CompletedAt).TotalMilliseconds;
-        return $"PRISMA DESKTOP06-R13 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
+        return $"PRISMA DESKTOP06-R14 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
           $"SOURCE {resolvedEndpoint} | {previewW}x{previewH} | {streamState} | {kbps:F0} kbps | connections {Interlocked.Read(ref streamConnections)} / retries {Interlocked.Read(ref streamRetries)}\r\n"+
           $"RX {rxFps:F1} fps ({rxCount}) | INFERENCE {infFps:F1} fps ({inferCount}) | PAINT {paintFps:F1} fps | OUT applied {shownResults}\r\n"+
           $"MODEL {o?.Model} | {o?.Width}x{o?.Height} | OUT {o?.OutputWidth}x{o?.OutputHeight} | {provider} | mode {(o?.Effect==true?(o.Adaptive?"AFX":o.OutputWidth>o.Width?"DNET + SCALE LOCK":"DNET"):"ORIGINAL")} | controls {string.Join(", ",o?.Controls??Array.Empty<float>())}\r\n"+
@@ -485,13 +492,14 @@ internal sealed class MainForm:Form
           $"FRAME AGE {age:F0} ms | DREAM AGE {dreamAge:F0} ms | LOCAL LATENCY {latency:F0} ms | skipped preview {skippedPreview} / inference {skippedInference}\r\n"+
           $"RESULT range [{r?.Min??0:F4}, {r?.Max??0:F4}] | mean RGB delta {r?.Delta??0:F2}/255 | cached result {(canvas.HasDream?"YES":"NO")} | mix {o?.Mix??0:P0}\r\n"+
            $"AFX {(canvas.Adaptive?"ON":"OFF")} | motion {canvas.Motion:F2} | detail {r?.DetailMs??0:F2} ms | upscale {r?.UpscaleMs??0:F2} ms | motif {r?.MotifMs??0:F2} ms | source {Volatile.Read(ref sourceMs):F2} ms | timer {timer.Interval} ms | paint {canvas.LastPaintMs:F2} ms | transition {canvas.NeedsTransitionPaint}\r\n"+
+          $"TEMPORAL {o?.Temporal??0:P0} | motion {r?.TemporalMotion??0:F4} | effective weight {r?.TemporalWeight??0:P0} | {r?.TemporalMs??0:F2} ms\r\n"+
           $"PROCESS CPU {cpuPct:F1}% | RAM {self.WorkingSet64/1048576.0:F0} MiB | GDI+ compositor | GPU duration/utilization not measured\r\n"+
           $"ERROR {lastError}\r\n{failureDetail}\r\n--- EVENTS ---\r\n"+string.Join("\r\n",events.ToArray().Reverse().Take(15));
     }
     void Save()
     {
-        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R13.json"};
-        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R13",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
+        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R14.json"};
+        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R14",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
     }
 }
 internal sealed class View:Control
