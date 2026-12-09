@@ -54,6 +54,8 @@ internal static class Program
         var tests=new List<object>();
         Endpoint.SelfTest();
         AdaptiveFluid.SelfTest();
+        ResourceBus.SelfTest();
+        CompositionView.SelfTest();
         AdaptiveDetail.SelfTest();
         ProceduralSource.SelfTest();
         foreach(var name in new[]{"pandas","four","eyeballs"}){
@@ -86,7 +88,7 @@ internal static class Program
         },cts.Token);
         int frames=0;using(var camera=new MjpegClient())await foreach(var b in camera.Frames(new Uri($"http://127.0.0.1:{port}/stream"),cts.Token)){if(!b.SequenceEqual(jpeg))throw new IOException("JPEG alterado");frames++;}
         await server;if(frames!=2)throw new IOException("MJPEG self-test: "+frames);
-        return new{build="DESKTOP05-R2",pass=true,models=tests,mjpegFrames=frames};
+        return new{build="DESKTOP06",pass=true,models=tests,mjpegFrames=frames};
     }
 }
 
@@ -152,13 +154,14 @@ internal sealed class MainForm:Form
     double rxFps,infFps,paintFps,decodeMs;
     readonly List<object> samples=[];
     internal event Action? FullscreenRequested;
+    internal void AttachResources(ResourceBus bus,string id){canvas.LiveChanged=b=>bus.Publish(id+"/original",b);canvas.DreamChanged=b=>bus.Publish(id+"/processed",b);}
     internal string SourceAddress => address.Text;
     internal void ConfigureSource(string value){address.Text=value;}
     internal void SessionDebug()=>ToggleDebug();
     internal async Task StopSession(){closing=true;timer.Stop();await Disconnect();timer.Dispose();self.Dispose();}
     public MainForm()
     {
-        Text="PRISMA PSYCHO CAM · DESKTOP05-R2";
+        Text="PRISMA PSYCHO CAM · DESKTOP06";
         BackColor=Color.FromArgb(13,15,19);ForeColor=Ink;Font=new Font("Segoe UI",10);
         MinimumSize=new Size(780,450);Size=new Size(1180,780);StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;
         model.Items.AddRange(new object[]{"eyeballs","four","pandas"});model.SelectedIndex=0;
@@ -300,7 +303,7 @@ internal sealed class MainForm:Form
     }
     async Task Disconnect()
     {
-        var s=stop;if(s is null)return;s.Cancel();try{await Task.WhenAll(capture??Task.CompletedTask,processing??Task.CompletedTask);}catch(OperationCanceledException){}finally{s.Dispose();stop=null;capture=processing=null;connect.Text="CONECTAR";address.Enabled=true;demo.Enabled=true;streamState="Desconectado";Phase("IDLE","Detenido");}
+        var s=stop;if(s is null)return;s.Cancel();try{await Task.WhenAll(capture??Task.CompletedTask,processing??Task.CompletedTask);}catch(OperationCanceledException){}finally{s.Dispose();stop=null;capture=processing=null;connect.Text="CONECTAR";address.Enabled=true;demo.Enabled=true;streamState="Desconectado";Volatile.Write(ref latest,null);Volatile.Write(ref result,null);canvas.Clear();Phase("IDLE","Detenido");}
     }
     async Task Capture(Uri uri,CancellationToken ct)
     {
@@ -394,7 +397,7 @@ internal sealed class MainForm:Form
         var age=f==null?-1:Stopwatch.GetElapsedTime(f.ReceivedAt).TotalMilliseconds;
         var dreamAge=r==null?-1:Stopwatch.GetElapsedTime(r.CompletedAt).TotalMilliseconds;
         var latency=r==null?-1:Stopwatch.GetElapsedTime(r.ReceivedAt,r.CompletedAt).TotalMilliseconds;
-        return $"PRISMA DESKTOP05-R2 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
+        return $"PRISMA DESKTOP06 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
           $"SOURCE {resolvedEndpoint} | {previewW}x{previewH} | {streamState} | {kbps:F0} kbps\r\n"+
           $"RX {rxFps:F1} fps ({rxCount}) | INFERENCE {infFps:F1} fps ({inferCount}) | PAINT {paintFps:F1} fps | OUT applied {shownResults}\r\n"+
           $"MODEL {o?.Model} | {o?.Width}x{o?.Height} | {provider} | mode {(o?.Effect==true?"DNET":"ORIGINAL")} | controls {string.Join(", ",o?.Controls??Array.Empty<float>())}\r\n"+
@@ -407,13 +410,14 @@ internal sealed class MainForm:Form
     }
     void Save()
     {
-        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP05-R2.json"};
-        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP05-R2",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
+        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06.json"};
+        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
     }
 }
 internal sealed class View:Control
 {
     Bitmap? live,dream,prior;
+    internal Action<Bitmap?>? LiveChanged,DreamChanged;
     readonly AdaptiveFluid fluid=new();
     bool adaptive;
     public bool Adaptive{get=>adaptive;set{if(adaptive==value)return;adaptive=value;prior?.Dispose();prior=null;fluid.Begin(0);}}
@@ -425,8 +429,9 @@ internal sealed class View:Control
     public long PaintCount{get;private set;}
     public bool HasDream=>dream!=null;
     public View(){DoubleBuffered=true;ResizeRedraw=true;BackColor=Color.Black;}
-    public void SetLive(Bitmap? b){live?.Dispose();live=b;Invalidate();}
+    public void SetLive(Bitmap? b){LiveChanged?.Invoke(b);live?.Dispose();live=b;Invalidate();}
     public void SetDream(Bitmap? b,float motion=0){
+        DreamChanged?.Invoke(b);
         prior?.Dispose();prior=null;
         fluid.Begin(b==null?0:motion);
         if(Adaptive&&b!=null&&dream!=null&&fluid.Motion<.65f&&b.Size==dream.Size)prior=dream;
@@ -459,7 +464,7 @@ internal sealed class View:Control
         }
         }finally{LastPaintMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;}
     }
-    protected override void Dispose(bool disposing){if(disposing){live?.Dispose();dream?.Dispose();prior?.Dispose();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){LiveChanged?.Invoke(null);DreamChanged?.Invoke(null);LiveChanged=DreamChanged=null;live?.Dispose();dream?.Dispose();prior?.Dispose();}base.Dispose(disposing);}
 }
 
 internal static class Endpoint
