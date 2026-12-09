@@ -83,6 +83,10 @@ internal static class Program
                 var joint=jointEngine.Run(input,c);
                 if(joint.pixels.Length!=input.Length||joint.pixels.Any(v=>!float.IsFinite(v)||v<-.001f||v>1.001f))throw new Exception("Shared phase HD output");
                 tests.Add(new{model="eyeballs-shared2",ms=joint.milliseconds,range=new[]{joint.pixels.Min(),joint.pixels.Max()},pass=true});
+                using var coupledEngine=new Engine(Path.Combine(AppContext.BaseDirectory,"models","eyeballs-coupled2.onnx"),512,384,false);
+                var coupled=coupledEngine.Run(input,c);
+                if(coupled.pixels.Length!=input.Length||coupled.pixels.Any(v=>!float.IsFinite(v)||v<-.001f||v>1.001f))throw new Exception("Coupled phase HD output");
+                tests.Add(new{model="eyeballs-coupled2",ms=coupled.milliseconds,range=new[]{coupled.pixels.Min(),coupled.pixels.Max()},pass=true});
             }
         }
         // Multipart reader: two valid JPEGs over a local fragmented connection.
@@ -104,15 +108,15 @@ internal static class Program
         },cts.Token);
         int frames=0;using(var camera=new MjpegClient())await foreach(var b in camera.Frames(new Uri($"http://127.0.0.1:{port}/stream"),cts.Token)){if(!b.SequenceEqual(jpeg))throw new IOException("JPEG alterado");frames++;}
         await server;if(frames!=2)throw new IOException("MJPEG self-test: "+frames);
-        return new{build="DESKTOP06-R24",pass=true,models=tests,mjpegFrames=frames};
+        return new{build="DESKTOP06-R25",pass=true,models=tests,mjpegFrames=frames};
     }
 }
 
 internal sealed record Frame(byte[] Jpeg,long Sequence,long ReceivedAt);
 internal sealed record Result(float[] Pixels,int Width,int Height,string Key,double InferenceMs,double TotalMs,long FrameId,long ReceivedAt,long CompletedAt,double Delta,float Min,float Max,double PrepMs,float Motion,double DetailMs,double UpscaleMs,double MotifMs,float TemporalMotion,float TemporalWeight,double TemporalMs,float MotionX,float MotionY,float EffectiveTemporal);
-internal sealed record Options(string Model,int Width,int Height,bool Dml,bool AutoFallback,bool Effect,int Rate,float Mix,float Feedback,float Zoom,float[] Controls,int Reset,bool Adaptive,float Detail,int OutputWidth,int OutputHeight,float Refine,float Motif,bool HighQuality,float Temporal,bool AlignMotion,bool Subpixel,bool Regional,bool AdaptiveHistory,int PhaseFactor,bool SharedPhase)
+internal sealed record Options(string Model,int Width,int Height,bool Dml,bool AutoFallback,bool Effect,int Rate,float Mix,float Feedback,float Zoom,float[] Controls,int Reset,bool Adaptive,float Detail,int OutputWidth,int OutputHeight,float Refine,float Motif,bool HighQuality,float Temporal,bool AlignMotion,bool Subpixel,bool Regional,bool AdaptiveHistory,int PhaseFactor,bool SharedPhase,bool CoupledPhase)
 {
-    public string EngineModel=>SharedPhase?Model+"-shared2":Model;
+    public string EngineModel=>SharedPhase?Model+(CoupledPhase?"-coupled2":"-shared2"):Model;
     public int EngineFactor=>SharedPhase?1:PhaseFactor;
     public string SessionKey=>$"{EngineModel}|{Width}x{Height}|{Dml}|{AutoFallback}|phase{PhaseFactor}";
     public string Key=>SessionKey+"|"+string.Join(",",Controls.Select(v=>v.ToString("R",System.Globalization.CultureInfo.InvariantCulture)))+"|"+Feedback.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Zoom.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Reset+"|"+Detail.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+OutputWidth+"x"+OutputHeight+"|"+Refine.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Motif.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+HighQuality+"|"+Temporal.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+AlignMotion+"|"+Subpixel+"|"+Regional+"|"+AdaptiveHistory;
@@ -130,6 +134,7 @@ internal sealed class MainForm:Form
     readonly CheckBox alignMotion=new(){Text="Compensar movimiento temporal",Checked=false,AutoSize=true};
     readonly CheckBox hdPresentation=new(){Text="Presentación HD · bordes protegidos",Checked=true,AutoSize=true};
     readonly CheckBox highQuality=new(){Text="Muestreo HD bicúbico",Checked=true,AutoSize=true};
+    readonly CheckBox coupledPhase=new(){Text="Scale Lock · coherencia de motivos (experimental)",Checked=false,AutoSize=true};
     readonly CheckBox sharedPhase=new(){Text="Scale Lock · fases coherentes x2",Checked=true,AutoSize=true};
     readonly CheckBox legacyLock=new(){Text="Scale Lock clásico 128 (comparación)",Checked=false,AutoSize=true};
     readonly CheckBox scaleLock=new(){Text="Scale Lock HD · referencia 256",Checked=false,AutoSize=true};
@@ -192,7 +197,7 @@ internal sealed class MainForm:Form
     internal async Task StopSession(){closing=true;timer.Stop();await Disconnect();timer.Dispose();self.Dispose();}
     public MainForm()
     {
-        Text="PRISMA PSYCHO CAM · DESKTOP06-R24";
+        Text="PRISMA PSYCHO CAM · DESKTOP06-R25";
         BackColor=Color.FromArgb(13,15,19);ForeColor=Ink;Font=new Font("Segoe UI",10);
         MinimumSize=new Size(780,450);Size=new Size(1180,780);StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;
         model.Items.AddRange(new object[]{"eyeballs","eyeballs-native2","eyeballs-native2-core","eyeballs-native2-encoder","four","pandas","candy","rain-princess"});model.SelectedIndex=0;
@@ -203,7 +208,7 @@ internal sealed class MainForm:Form
         void Add(string text,Control c){sidebar.Controls.Add(new Label{Text=text,AutoSize=true,Margin=new Padding(3,6,0,2)});Style(c);c.Width=250;sidebar.Controls.Add(c);}
         bar.BackColor=Surface;bar.Controls.Add(new BrandMark{Width=66,Height=38,Margin=new Padding(4,2,0,0)});bar.Controls.Add(headline);Style(address);address.Width=260;address.PlaceholderText="IP, nombre o URL";bar.Controls.Add(address);
         foreach(var b in new[]{connect,demo,fullscreen,debugButton}){Style(b);bar.Controls.Add(b);}
-        Heading("01   MOTOR");Add("Modo visual",mode);Add("Modelo neuronal",model);Add("Backend de inferencia",backend);Add("Resolución neuronal / salida (px)",size);sidebar.Controls.Add(highQuality);sidebar.Controls.Add(hdPresentation);sidebar.Controls.Add(scaleLock);sidebar.Controls.Add(sharedPhase);sidebar.Controls.Add(legacyLock);Add("Scale Lock · Refinamiento %",refine);Add("Nitidez de motivos %",motif);
+        Heading("01   MOTOR");Add("Modo visual",mode);Add("Modelo neuronal",model);Add("Backend de inferencia",backend);Add("Resolución neuronal / salida (px)",size);sidebar.Controls.Add(highQuality);sidebar.Controls.Add(hdPresentation);sidebar.Controls.Add(scaleLock);sidebar.Controls.Add(sharedPhase);sidebar.Controls.Add(coupledPhase);sidebar.Controls.Add(legacyLock);Add("Scale Lock · Refinamiento %",refine);Add("Nitidez de motivos %",motif);
         Style(startEffect);startEffect.BackColor=Color.FromArgb(24,90,79);startEffect.Width=250;sidebar.Controls.Add(startEffect);sidebar.Controls.Add(stage);
         Heading("02   COMPOSICIÓN");Add("Inferencias/s · 0 HOLD",rate);Add("Mezcla %",mix);Add("Feedback %",feedback);Add("Estabilidad temporal %",temporal);sidebar.Controls.Add(alignMotion);sidebar.Controls.Add(subpixel);sidebar.Controls.Add(regional);sidebar.Controls.Add(adaptiveHistory);Add("Zoom %",zoom);Add("Detalle de imagen %",detail);Style(reset);sidebar.Controls.Add(reset);
         Heading("03   CONTROLES DEL MODELO");sidebar.Controls.Add(controls);Heading("04   SESIÓN");Style(save);sidebar.Controls.Add(save);
@@ -218,7 +223,7 @@ internal sealed class MainForm:Form
         model.SelectedIndexChanged+=(_,_)=>{LoadControls();Publish();};
         foreach(var c in new[]{backend,size,mode})c.SelectedIndexChanged+=(_,_)=>{if(c==mode)resetId++;Publish();};
         alignMotion.CheckedChanged+=(_,_)=>Publish();subpixel.CheckedChanged+=(_,_)=>Publish();regional.CheckedChanged+=(_,_)=>Publish();adaptiveHistory.CheckedChanged+=(_,_)=>Publish();
-        scaleLock.CheckedChanged+=(_,_)=>Publish();legacyLock.CheckedChanged+=(_,_)=>Publish();sharedPhase.CheckedChanged+=(_,_)=>Publish();
+        scaleLock.CheckedChanged+=(_,_)=>Publish();legacyLock.CheckedChanged+=(_,_)=>Publish();sharedPhase.CheckedChanged+=(_,_)=>Publish();coupledPhase.CheckedChanged+=(_,_)=>Publish();
         highQuality.CheckedChanged+=(_,_)=>Publish();
         hdPresentation.CheckedChanged+=(_,_)=>{canvas.HdPresentation=hdPresentation.Checked;canvas.Invalidate();};
         foreach(var n in new[]{rate,mix,feedback,zoom,detail,refine,motif,temporal})n.ValueChanged+=(_,_)=>Publish();
@@ -320,7 +325,19 @@ internal sealed class MainForm:Form
         }
         var phaseResult=Volatile.Read(ref result);
         if(phaseResult?.Key!=phaseHd.Key||shownKey!=phaseHd.Key||phaseResult.Width!=512||phaseResult.Height!=384)throw new Exception("Scale HD output not delivered");
-        scaleLock.Checked=false;
+        coupledPhase.Checked=true;
+        var coupledHd=Volatile.Read(ref opts)??throw new Exception("Missing coupled settings");
+        if(!coupledHd.CoupledPhase||coupledHd.EngineModel!="eyeballs-coupled2"||coupledHd.Width!=512||coupledHd.Height!=384)throw new Exception("Coupled HD configuration");
+        var coupledDeadline=Stopwatch.StartNew();
+        while(coupledDeadline.Elapsed.TotalSeconds<90){
+            var candidate=Volatile.Read(ref result);
+            if(candidate?.Key==coupledHd.Key&&candidate.Width==512&&candidate.Height==384&&shownKey==coupledHd.Key)break;
+            if(phase=="ERROR")throw new Exception(lastError);
+            await Task.Delay(50);
+        }
+        var coupledResult=Volatile.Read(ref result);
+        if(coupledResult?.Key!=coupledHd.Key||shownKey!=coupledHd.Key||coupledResult.Width!=512||coupledResult.Height!=384)throw new Exception("Coupled HD output not delivered");
+        coupledPhase.Checked=false;scaleLock.Checked=false;
         await Disconnect();
         long beforeDemo=rxCount;StartDemo();var demoDeadline=Stopwatch.StartNew();
         while(rxCount<beforeDemo+3&&demoDeadline.Elapsed.TotalSeconds<10)await Task.Delay(50);
@@ -347,7 +364,7 @@ internal sealed class MainForm:Form
         bool legacy=scaleLock.Checked&&legacyLock.Checked&&mode.Text!="ORIGINAL";
         int w=legacy?Math.Min(128,ow):ow;int h=legacy?Math.Max(64,(int)Math.Round(w*.75/8)*8):oh;
         int phaseFactor=PhaseScale.Factor(model.Text,w,h,scaleLock.Checked&&!legacy&&mode.Text!="ORIGINAL");
-        var o=new Options(model.Text,w,h,backend.Text!="CPU",backend.Text=="Auto (GPU/CPU)",mode.Text!="ORIGINAL",(int)rate.Value,(float)mix.Value/100,(float)feedback.Value/100,(float)zoom.Value/100,modelControls.Select(x=>(float)x.Input.Value).ToArray(),resetId,mode.Text=="AFX",(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)detail.Value/100:0,ow,oh,w<ow?(float)refine.Value/100:0,(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)motif.Value/100:0,highQuality.Checked,(float)temporal.Value/100,alignMotion.Checked,subpixel.Checked,regional.Checked,adaptiveHistory.Checked,phaseFactor,sharedPhase.Checked&&phaseFactor==2);
+        var o=new Options(model.Text,w,h,backend.Text!="CPU",backend.Text=="Auto (GPU/CPU)",mode.Text!="ORIGINAL",(int)rate.Value,(float)mix.Value/100,(float)feedback.Value/100,(float)zoom.Value/100,modelControls.Select(x=>(float)x.Input.Value).ToArray(),resetId,mode.Text=="AFX",(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)detail.Value/100:0,ow,oh,w<ow?(float)refine.Value/100:0,(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)motif.Value/100:0,highQuality.Checked,(float)temporal.Value/100,alignMotion.Checked,subpixel.Checked,regional.Checked,adaptiveHistory.Checked,phaseFactor,sharedPhase.Checked&&phaseFactor==2,sharedPhase.Checked&&phaseFactor==2&&coupledPhase.Checked);
         Volatile.Write(ref opts,o);canvas.Effect=o.Effect;canvas.Adaptive=mode.Text=="AFX";timer.Interval=canvas.Adaptive?16:33;canvas.Mix=o.Mix;canvas.HdPresentation=hdPresentation.Checked;canvas.Invalidate();
     }
     void Connect()
@@ -519,11 +536,11 @@ internal sealed class MainForm:Form
         var age=f==null?-1:Stopwatch.GetElapsedTime(f.ReceivedAt).TotalMilliseconds;
         var dreamAge=r==null?-1:Stopwatch.GetElapsedTime(r.CompletedAt).TotalMilliseconds;
         var latency=r==null?-1:Stopwatch.GetElapsedTime(r.ReceivedAt,r.CompletedAt).TotalMilliseconds;
-        return $"PRISMA DESKTOP06-R24 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
+        return $"PRISMA DESKTOP06-R25 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
           $"SOURCE {resolvedEndpoint} | {previewW}x{previewH} | {streamState} | {kbps:F0} kbps | connections {Interlocked.Read(ref streamConnections)} / retries {Interlocked.Read(ref streamRetries)}\r\n"+
           $"RX {rxFps:F1} fps ({rxCount}) | INFERENCE {infFps:F1} fps ({inferCount}) | PAINT {paintFps:F1} fps | OUT applied {shownResults}\r\n"+
           $"MODEL {o?.Model} | {o?.Width}x{o?.Height} | OUT {o?.OutputWidth}x{o?.OutputHeight} | {provider} | mode {(o?.Effect==true?(o.Adaptive?"AFX":o.OutputWidth>o.Width?"DNET + SCALE LOCK CLÁSICO":o.PhaseFactor>1?"DNET + SCALE LOCK HD":"DNET"):"ORIGINAL")} | controls {string.Join(", ",o?.Controls??Array.Empty<float>())}\r\n"+
-          $"SCALE HD shared normalization {o?.SharedPhase??false} · factor {o?.PhaseFactor??1} · fases {(o?.PhaseFactor??1)*(o?.PhaseFactor??1)} · retícula por fase {(o?.Width??0)/(o?.PhaseFactor??1)}x{(o?.Height??0)/(o?.PhaseFactor??1)} · salida neuronal {o?.Width}x{o?.Height}\r\n"+
+          $"SCALE HD shared normalization {o?.SharedPhase??false} · latent coupling {o?.CoupledPhase??false} · factor {o?.PhaseFactor??1} · fases {(o?.PhaseFactor??1)*(o?.PhaseFactor??1)} · retícula por fase {(o?.Width??0)/(o?.PhaseFactor??1)}x{(o?.Height??0)/(o?.PhaseFactor??1)} · salida neuronal {o?.Width}x{o?.Height}\r\n"+
           $"VIEW {canvas.ClientSize.Width}x{canvas.ClientSize.Height} | actual output {r?.Width??0}x{r?.Height??0} | JPEG bytes {f?.Jpeg.Length??0} | HD presentation {(canvas.HdPresentation?"ON":"OFF")} | HD input {(o?.HighQuality==true?"ON":"OFF")}\r\n"+
           $"LOAD {loadMs:F1} ms | JPEG {decodeMs:F1} ms | PREP {r?.PrepMs??0:F1} ms | RUN {r?.InferenceMs??0:F1} ms | TOTAL {r?.TotalMs??0:F1} ms\r\n"+
           $"FRAME AGE {age:F0} ms | DREAM AGE {dreamAge:F0} ms | LOCAL LATENCY {latency:F0} ms | skipped preview {skippedPreview} / inference {skippedInference}\r\n"+
@@ -535,8 +552,8 @@ internal sealed class MainForm:Form
     }
     void Save()
     {
-        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R24.json"};
-        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R24",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
+        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R25.json"};
+        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R25",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
     }
 }
 internal sealed class View:Control
