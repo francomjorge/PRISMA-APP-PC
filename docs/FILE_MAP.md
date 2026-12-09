@@ -71,3 +71,7 @@ DESKTOP03: Endpoint.Parse normalizes IPv4, DNS/mDNS hostname or explicit HTTP MJ
 - `desktop/Prisma.Desktop/WorkspaceForm.cs`: build label update.
 - `.github/workflows/desktop05.yml`: build and regression tests.
 - `docs/DESKTOP05.md`: implementation limits, performance gates and roadmap.
+
+## DESKTOP05-R1
+- Existing AdaptiveFluid.cs, Program.cs and WorkspaceForm.cs: transition weights, inference-aligned motion, redraw gating, paint diagnostics and version label; see DESKTOP05.md.
+- `.github/workflows/desktop05-r1.yml`: separate Windows build and AFX smoke-test pipeline.
