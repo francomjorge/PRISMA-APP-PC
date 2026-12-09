@@ -203,8 +203,9 @@ internal sealed class MainForm:Form
         var ct=stop.Token;
         backend.SelectedItem="CPU";model.SelectedItem="eyeballs";size.SelectedItem="96";rate.Value=0;feedback.Value=0;mix.Value=100;
         Volatile.Write(ref latest,new Frame(ms.ToArray(),Interlocked.Increment(ref rxCount),Stopwatch.GetTimestamp()));
-        await Task.Delay(150);
-        if(!canvas.IsHandleCreated||shownFrame<0)throw new Exception("Original frame not delivered");
+        var frameDeadline=Stopwatch.StartNew();
+        while((!canvas.IsHandleCreated||shownFrame<0)&&frameDeadline.Elapsed.TotalSeconds<10){await Task.Delay(50);}
+        if(!canvas.IsHandleCreated||shownFrame<0)throw new Exception("Original frame not delivered: handle="+canvas.IsHandleCreated+"; frame="+shownFrame+"; error="+lastError);
         using var original=new Bitmap(canvas.Width,canvas.Height);canvas.DrawToBitmap(original,canvas.ClientRectangle);
         startEffect.PerformClick();processing=Task.Run(()=>Process(ct));
         var deadline=Stopwatch.GetTimestamp();
