@@ -24,6 +24,17 @@ internal static class Program
             catch(Exception e){File.WriteAllText(file,JsonSerializer.Serialize(new{pass=false,error=e.ToString()}));return 1;}
         }
         ApplicationConfiguration.Initialize();
+        if(args.Contains("--self-test-workspace")){
+            var directory=Path.Combine(Path.GetTempPath(),"prisma-test-"+Guid.NewGuid().ToString("N"));
+            using var form=new WorkspaceForm(Path.Combine(directory,"devices.json"));
+            int code=1;
+            form.Shown+=async(_,_)=>{
+                try{var report=await form.ProbeWorkspace();File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"self-test-workspace.json"),JsonSerializer.Serialize(report));code=0;}
+                catch(Exception ex){File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"self-test-workspace.json"),JsonSerializer.Serialize(new{pass=false,error=ex.ToString()}));}
+                form.Close();
+            };
+            Application.Run(form);return code;
+        }
         if(args.Contains("--self-test-ui")){
             using var form=new MainForm();
             int code=1;
