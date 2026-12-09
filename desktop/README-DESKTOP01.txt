@@ -1,8 +1,8 @@
-PRISMA PSYCHO CAM / DESKTOP02 · Windows x64
+PRISMA PSYCHO CAM / DESKTOP03 · Windows x64
 ===========================================
 Extraer la carpeta completa, ejecutar PRISMA.exe. No requiere flashear el ESP32.
 Conservar Estable Debug 2. Cerrar el navegador PSYCHO para no duplicar el stream.
-1. CONECTAR a http://192.168.4.1:81/stream (editable).
+1. Ingresar IP o nombre mostrado en el LCD (p.ej. psycho-aabbcc.local). CONECTAR. La app añade puerto 81 /stream. Nombre corto añade .local. Si Windows no resuelve mDNS, usar IP. PC y appliance deben estar en una red alcanzable.
 2. Pulsar DIAGNÓSTICO o F2. El panel se actualiza una vez por segundo.
 3. Seleccionar Eyeballs, 128 px, Auto (GPU/CPU), 3 inferencias/s, Mix 100.
 4. INICIAR DNET. Ver WAIT_FRAME / LOAD_MODEL / PREPROCESS / RUN / OUTPUT / ERROR.

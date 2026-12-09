@@ -55,3 +55,6 @@ The C++/C ABI layout above remains the future native-plugin design, not an imple
 | .github/workflows/desktop02.yml | Windows build, model and UI tests, portable artifact. |
 
 DESKTOP02 proves one camera session first. Multi-appliance and composition requirements in the other documents remain planned. No C ABI compatibility promised by the managed assemblies.
+
+
+DESKTOP03: Endpoint.Parse normalizes IPv4, DNS/mDNS hostname or explicit HTTP MJPEG URL. BrandMark reproduces the appliance eye in the header. Both live in Program.cs; no inference or camera changes. Endpoint normalization unit assertions run in --self-test. mDNS resolution on actual Windows/LAN remains pending.

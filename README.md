@@ -20,3 +20,6 @@ Do not change validated ESP32 firmware or AP behavior. Keep the latest frame rat
 
 ## Status
 Original proposal retained above. DESKTOP02 branch imports the working DESKTOP01 camera path (MJPEG port 81 /stream) from prismapsychocam@82369c2. User verified connection and original video; neural display did not work on hardware. DESKTOP02 adds separate controls, F2 extended live diagnostics, explicit DNET start, DirectML/CPU/Auto selection, explicit CPU fallback on errors, and a CPU end-to-end rendering test. Hardware acceptance pending. The prototype uses .NET 8/WinForms and ORT, not the planned native C ABI or Direct3D compositor. Multi-appliance and Composition remain planned. No appliance changes.
+
+
+DESKTOP02 hardware: user screenshot confirms Eyeballs 256x192, RX 22.1, DNET 2.9 FPS under 3/s cap, DirectML requested, Run 51.1 ms, Total 83.2 ms, valid output delta 36.17/255. Not proof of all operators on GPU. DESKTOP03 adds hostname/IP entry and appliance eye; network setup lives in firmware LAN01. No inference pipeline changes.
