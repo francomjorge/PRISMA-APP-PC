@@ -26,7 +26,8 @@ def unpack(op,gpu):
     weights=gpu[a:a+k*k*pi*po].reshape(k,k,pi,po)[:,:,:ic,:oc].transpose(3,2,0,1).copy()
     b=op['biasOffset']*4
     return weights,gpu[b:b+oc].copy()
-def export(path,target):
+def export(path,target,dilation=1):
+    name=path.stem if dilation==1 else path.stem+'-native2'
     header,gpu,cpu=read(path)
     nodes=[];initializers=[];counter=0
     def const(v):
@@ -49,10 +50,10 @@ def export(path,target):
     for op in header['ops']:
         src,out=op['in'],op['out']
         if op['type']=='conv':
-            weights,bias=unpack(op,gpu);k=op['kernel'];r=k//2
+            weights,bias=unpack(op,gpu);k=op['kernel'];d=dilation if k>1 else 1;r=(k//2)*d
             # Browser uses CLAMP_TO_EDGE, not zero or reflection.
             if r:src=node('Pad',[src,const(np.array([0,0,r,r,0,0,r,r],np.int64))],mode='edge')
-            value=node('Conv',[src,const(weights),const(bias)],strides=[op['stride']]*2)
+            value=node('Conv',[src,const(weights),const(bias)],strides=[op['stride']]*2,dilations=[d]*2)
             if op['activation']=='relu':value=node('Relu',[value])
             if op['activation']=='tanh01':value=node('Add',[node('Mul',[node('Tanh',[value]),const(np.float32(.5))]),const(np.float32(.5))])
         elif op['type']=='norm':
@@ -72,7 +73,7 @@ def export(path,target):
         node('Identity',[value],out)
     graph=h.make_graph(nodes,'DreamNet-'+path.stem,inputs,[h.make_tensor_value_info(header['outputName'],T.FLOAT,[1,3,'out_height','out_width'])],initializers)
     model=h.make_model(graph,opset_imports=[h.make_opsetid('',13)],producer_name='PRISMA-DNW-export',ir_version=8)
-    onnx.checker.check_model(model);onnx.save(model,target/(path.stem+'.onnx'))
+    onnx.checker.check_model(model);onnx.save(model,target/(name+'.onnx'))
     # Independent NumPy evaluator of the DNW, including non-default controls.
     rng=np.random.default_rng(12345);x=rng.random((1,3,24,32),dtype=np.float32)
     vector=np.array([[c['min']+.37*(c['max']-c['min']) for c in controls]],np.float32)
@@ -80,9 +81,10 @@ def export(path,target):
     for op in header['ops']:
         a=v[op['in']]
         if op['type']=='conv':
-            w,b=unpack(op,gpu);r=op['kernel']//2;s=op['stride']
+            w,b=unpack(op,gpu);k=op['kernel'];d=dilation if k>1 else 1;r=(k//2)*d;s=op['stride']
             a=np.pad(a,((0,0),(0,0),(r,r),(r,r)),mode='edge')
-            view=np.lib.stride_tricks.sliding_window_view(a,(op['kernel'],op['kernel']),axis=(2,3))[:,:,::s,::s]
+            effective=(k-1)*d+1
+            view=np.lib.stride_tricks.sliding_window_view(a,(effective,effective),axis=(2,3))[:,:,::s,::s,::d,::d]
             q=np.einsum('nchwkl,ockl->nohw',view,w,optimize=True)+b[None,:,None,None]
             if op['activation']=='relu':q=np.maximum(q,0)
             if op['activation']=='tanh01':q=np.tanh(q)*.5+.5
@@ -100,15 +102,16 @@ def export(path,target):
         else:q=np.repeat(np.repeat(a,op['scale'],axis=2),op['scale'],axis=3)
         v[op['out']]=q
     opts=ort.SessionOptions();opts.intra_op_num_threads=2
-    session=ort.InferenceSession(str(target/(path.stem+'.onnx')),sess_options=opts,providers=['CPUExecutionProvider'])
+    session=ort.InferenceSession(str(target/(name+'.onnx')),sess_options=opts,providers=['CPUExecutionProvider'])
     feed={header['inputName']:x}
     if condition:feed['controls']=vector
     actual=session.run(None,feed)[0];expected=v[header['outputName']]
     err=np.abs(actual-expected);mx=float(err.max());rms=float(np.sqrt(np.mean(err**2)))
     assert np.isfinite(actual).all() and mx<.01 and rms<.002,(path,mx,rms)
-    meta={'name':header['name'],'input':header['inputName'],'output':header['outputName'],'controls':controls,'dnw_sha256':HASHES[path.stem],'validation':{'max':mx,'rms':rms}}
-    (target/(path.stem+'.json')).write_text(json.dumps(meta,indent=2),encoding='utf8')
-    print('DNW_ONNX_PASS',path.stem,mx,rms)
+    meta={'name':header['name']+(' Native Scale x2' if dilation>1 else ''),'dilation':dilation,'input':header['inputName'],'output':header['outputName'],'controls':controls,'dnw_sha256':HASHES[path.stem],'validation':{'max':mx,'rms':rms}}
+    (target/(name+'.json')).write_text(json.dumps(meta,indent=2),encoding='utf8')
+    print('DNW_ONNX_PASS',name,mx,rms)
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('source',type=Path);p.add_argument('out',type=Path);args=p.parse_args();args.out.mkdir(parents=True,exist_ok=True)
     for name in HASHES:export(args.source/(name+'.dnw'),args.out)
+    export(args.source/'eyeballs.dnw',args.out,2)
