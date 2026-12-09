@@ -463,7 +463,7 @@ internal sealed class MainForm:Form
           $"LOAD {loadMs:F1} ms | JPEG {decodeMs:F1} ms | PREP {r?.PrepMs??0:F1} ms | RUN {r?.InferenceMs??0:F1} ms | TOTAL {r?.TotalMs??0:F1} ms\r\n"+
           $"FRAME AGE {age:F0} ms | DREAM AGE {dreamAge:F0} ms | LOCAL LATENCY {latency:F0} ms | skipped preview {skippedPreview} / inference {skippedInference}\r\n"+
           $"RESULT range [{r?.Min??0:F4}, {r?.Max??0:F4}] | mean RGB delta {r?.Delta??0:F2}/255 | cached result {(canvas.HasDream?"YES":"NO")} | mix {o?.Mix??0:P0}\r\n"+
-           $"AFX {(canvas.Adaptive?"ON":"OFF")} | motion {canvas.Motion:F2} | detail {r?.DetailMs??0:F2} ms | upscale {r?.UpscaleMs??0:F2} ms | motif {r?.MotifMs??0:F2} ms | fusion {r?.FusionMs??0:F2} ms ({r?.FusionApplied==true?"ON":"skip"}) | source {Volatile.Read(ref sourceMs):F2} ms | timer {timer.Interval} ms | paint {canvas.LastPaintMs:F2} ms | transition {canvas.NeedsTransitionPaint}\r\n"+
+           $"AFX {(canvas.Adaptive?"ON":"OFF")} | motion {canvas.Motion:F2} | detail {r?.DetailMs??0:F2} ms | upscale {r?.UpscaleMs??0:F2} ms | motif {r?.MotifMs??0:F2} ms | fusion {r?.FusionMs??0:F2} ms ({(r?.FusionApplied==true?"ON":"skip")}) | source {Volatile.Read(ref sourceMs):F2} ms | timer {timer.Interval} ms | paint {canvas.LastPaintMs:F2} ms | transition {canvas.NeedsTransitionPaint}\r\n"+
           $"PROCESS CPU {cpuPct:F1}% | RAM {self.WorkingSet64/1048576.0:F0} MiB | GDI+ compositor | GPU duration/utilization not measured\r\n"+
           $"ERROR {lastError}\r\n{failureDetail}\r\n--- EVENTS ---\r\n"+string.Join("\r\n",events.ToArray().Reverse().Take(15));
     }
