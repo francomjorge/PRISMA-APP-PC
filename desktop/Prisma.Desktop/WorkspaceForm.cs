@@ -22,14 +22,14 @@ internal sealed class WorkspaceForm : Form
     public WorkspaceForm(string? registryPath=null)
     {
         store=registryPath??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PRISMA","devices.json");
-        Text="PRISMA · DESKTOP04"; Size=new Size(1280,850); MinimumSize=new Size(850,500); KeyPreview=true;
+        Text="PRISMA · DESKTOP05"; Size=new Size(1280,850); MinimumSize=new Size(850,500); KeyPreview=true;
         BackColor=Color.FromArgb(24,29,35); ForeColor=Color.White;
         var add=new Button{Text="+ Appliance",AutoSize=true};
         var close=new Button{Text="Cerrar pestaña",AutoSize=true};
         toolbar.Controls.AddRange(new Control[]{name,endpoint,add,close,status});
         Controls.Add(tabs); Controls.Add(toolbar);
         var composition=new TabPage("Composición"){BackColor=Color.FromArgb(24,29,35)};
-        composition.Controls.Add(new Label{Dock=DockStyle.Fill,Text="COMPOSICIÓN GENERAL\nResource Bus y capas: pendientes de DESKTOP05/06",ForeColor=Color.White,TextAlign=ContentAlignment.MiddleCenter});
+        composition.Controls.Add(new Label{Dock=DockStyle.Fill,Text="COMPOSICIÓN GENERAL\nResource Bus y capas: pendientes de versiones posteriores",ForeColor=Color.White,TextAlign=ContentAlignment.MiddleCenter});
         tabs.TabPages.Add(composition);
         add.Click+=(_,_)=>{try{AddDevice(name.Text,endpoint.Text);Persist();}catch(Exception e){status.Text=e.Message;}};
         close.Click+=async(_,_)=>{if(tabs.SelectedTab is {} p&&sessions.ContainsKey(p))try{await RemoveDevice(p);Persist();}catch(Exception e){status.Text=e.Message;}};
