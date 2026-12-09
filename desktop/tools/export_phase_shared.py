@@ -6,7 +6,8 @@ import onnx
 from onnx import helper as h,numpy_helper as nh
 import onnxruntime as ort
 
-def export(root,name):
+def export(root,name,coupled=False):
+    suffix='-coupled2' if coupled else '-shared2'
     original=root/(name+'.onnx')
     model=onnx.load(original);g=model.graph
     meta=json.loads((root/(name+'.json')).read_text())
@@ -26,10 +27,17 @@ def export(root,name):
     ends=const(np.array([9223372036854775807]*2,np.int64))
     phases=[node('Slice',[inp,const(np.array([y,x],np.int64)),ends,axes,steps]) for y in range(2) for x in range(2)]
     packed=node('Concat',phases,axis=0)
-    norm_count=0
+    norm_count=0;coupling_count=0
     for n in nodes:
         ins=[packed if v==inp else v for v in n.input]
         outs=['shared_phase_output' if v==out else v for v in n.output]
+        # Exchange coarse semantic features once, before the first decoder
+        # upsample. Preserve half of each phase's own latent representation.
+        if coupled and n.op_type=='Resize' and coupling_count==0:
+            latent=ins[0]
+            avg=node('ReduceMean',[latent],axes=[0],keepdims=1)
+            ins[0]=node('Add',[node('Mul',[latent,const(np.float32(.5))]),node('Mul',[avg,const(np.float32(.5))])])
+            coupling_count+=1
         if n.op_type=='InstanceNormalization':
             norm_count+=1
             v,gamma,beta=ins
@@ -42,7 +50,7 @@ def export(root,name):
             node('Add',[node('Mul',[normalized,node('Reshape',[gamma,affine_shape])]),node('Reshape',[beta,affine_shape])],outs[0])
         else:
             clone=onnx.NodeProto();clone.CopyFrom(n);del clone.input[:];clone.input.extend(ins);del clone.output[:];clone.output.extend(outs);g.node.append(clone)
-    assert norm_count>0
+    assert norm_count>0 and coupling_count==int(coupled)
     # [phase_y,phase_x,C,H/2,W/2] -> [C,H/2,phase_y,W/2,phase_x]
     shp=node('Shape',[inp])
     spatial=node('Gather',[shp,const(np.array([2,3],np.int64))],axis=0)
@@ -51,7 +59,7 @@ def export(root,name):
     arranged=node('Transpose',[node('Reshape',['shared_phase_output',packed_shape])],perm=[2,3,0,4,1])
     node('Reshape',[arranged,shp],out)
     onnx.checker.check_model(model)
-    dest=root/(name+'-shared2.onnx');onnx.save(model,dest)
+    dest=root/(name+suffix+'.onnx');onnx.save(model,dest)
     opt=ort.SessionOptions();opt.intra_op_num_threads=2
     base=ort.InferenceSession(str(original),sess_options=opt,providers=['CPUExecutionProvider'])
     shared=ort.InferenceSession(str(dest),sess_options=opt,providers=['CPUExecutionProvider'])
@@ -72,10 +80,25 @@ def export(root,name):
         src=rng.random((1,3,height,w),dtype=np.float32)
         dst=run(shared,src)
         assert dst.shape==src.shape and np.isfinite(dst).all() and dst.min()>=-.001 and dst.max()<=1.001
-    meta.update(name=meta['name']+' Shared Phase x2',shared_phase_factor=2,shared_normalizations=norm_count,repeat_max_error=error)
-    (root/(name+'-shared2.json')).write_text(json.dumps(meta,indent=2))
-    print('SHARED_PHASE_PASS',name,norm_count,error,flush=True)
+    meta.update(name=meta['name']+(' Coupled Phase x2' if coupled else ' Shared Phase x2'),shared_phase_factor=2,shared_normalizations=norm_count,repeat_max_error=error,latent_coupling=coupling_count)
+    if coupled:
+        reference=ort.InferenceSession(str(root/(name+'-shared2.onnx')),sess_options=opt,providers=['CPUExecutionProvider'])
+        # Compare synthetic scene outputs without claiming visual superiority.
+        yy,xx=np.mgrid[0:192,0:256].astype(np.float32)
+        scene=np.stack([.5+.25*np.sin(xx*.027+yy*.031),.5+.25*np.cos(xx*.041-yy*.019),.5+.2*np.sin(xx*.017)*np.cos(yy*.035)])[None].astype(np.float32)
+        def metrics(v):
+            # Alternating 2x2 mixed difference: proxy for checkerboard energy,
+            # not a perceptual score or a definitive separation of true texture.
+            a,b,c,d=v[:,:,0::2,0::2],v[:,:,0::2,1::2],v[:,:,1::2,0::2],v[:,:,1::2,1::2]
+            return {'phase_mixed_abs':float(np.mean(np.abs(a-b-c+d))),
+                    'neighbor_detail':float((np.abs(np.diff(v,axis=2)).mean()+np.abs(np.diff(v,axis=3)).mean())/2)}
+        meta['synthetic_comparison']={'shared2':metrics(run(reference,scene)),'coupled2':metrics(run(shared,scene))}
+        print('PHASE_COMPARISON',name,json.dumps(meta['synthetic_comparison']),flush=True)
+    (root/(name+suffix+'.json')).write_text(json.dumps(meta,indent=2))
+    print('SHARED_PHASE_PASS',name,suffix,norm_count,error,flush=True)
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('root',type=Path);args=p.parse_args()
-    for name in ('eyeballs','four','pandas'):export(args.root,name)
+    for name in ('eyeballs','four','pandas'):
+        export(args.root,name)
+        export(args.root,name,True)
