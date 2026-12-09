@@ -82,3 +82,11 @@ DESKTOP03: Endpoint.Parse normalizes IPv4, DNS/mDNS hostname or explicit HTTP MJ
 - `desktop/Prisma.Desktop/Program.cs`: opt-in detail parameter, local source session lifecycle, diagnostics, UI smoke tests.
 - `desktop/Prisma.Desktop/WorkspaceForm.cs`: version label.
 - `.github/workflows/desktop05-r2.yml`: build and regression checks.
+
+## DESKTOP06
+- `desktop/Prisma.Desktop/ResourceBus.cs`: UI-thread borrowed visual slots, revisions, draw contract and synchronous pixel tests; migrate to typed owned resource handles.
+- `desktop/Prisma.Desktop/CompositionView.cs`: layer editor, reference CPU compositor and pixel tests; GPU renderer and project persistence are future work.
+- `desktop/Prisma.Desktop/Program.cs`: resource publication hooks and disconnect cleanup; bitmap ownership remains in View.
+- `desktop/Prisma.Desktop/WorkspaceForm.cs`: per-session registration and removal, composition tab and smoke test.
+- `.github/workflows/desktop06.yml`: Windows package and regression tests.
+- `docs/DESKTOP06.md`: contracts, limits, validation and staged GPU roadmap.
