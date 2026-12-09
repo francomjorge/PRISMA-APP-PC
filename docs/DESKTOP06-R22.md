@@ -1,0 +1,2 @@
+# R22 — Layer transformations
+Base R21 9ee7921, CI 48335109218 passed. Each layer now has normalized X/Y offsets, scale 10–300% and rotation ±180°; transform around composition center, clip to viewport, preserve normal identity path. Applies to all blend modes and retains resource lifetime rules. Adds deterministic position/scale test. Physical UI and performance unverified. Next: investigate Scale Lock quality bottleneck before presets/GPU work. No firmware or neural model changes.
