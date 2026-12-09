@@ -1,29 +1,23 @@
-PRISMA PSYCHO CAM / DESKTOP01 (Windows x64)
-============================================
-Aplicación de escritorio, sin navegador y sin modificar el firmware.
-Descomprimir TODA la carpeta en una ubicación local. No mover solo PRISMA.exe:
-las DLL, modelos ONNX y runtime forman parte de la distribución.
+PRISMA PSYCHO CAM / DESKTOP02 · Windows x64
+===========================================
+Extraer la carpeta completa, ejecutar PRISMA.exe. No requiere flashear el ESP32.
+Conservar Estable Debug 2. Cerrar el navegador PSYCHO para no duplicar el stream.
+1. CONECTAR a http://192.168.4.1:81/stream (editable).
+2. Pulsar DIAGNÓSTICO o F2. El panel se actualiza una vez por segundo.
+3. Seleccionar Eyeballs, 128 px, Auto (GPU/CPU), 3 inferencias/s, Mix 100.
+4. INICIAR DNET. Ver WAIT_FRAME / LOAD_MODEL / PREPROCESS / RUN / OUTPUT / ERROR.
+   Auto intenta DirectML; ante error explícito intenta CPU y conserva el error original.
+   DirectML y CPU explícitos sirven para comparar. Una sesión DML puede usar CPU por operador.
+   Si queda en RUN, enviar captura con el tiempo de etapa; no se promete timeout/cancelación de un Run nativo.
+5. Si funciona, subir el límite a 30 y comparar 96, 128, 160 y 192 px.
+6. F11 pantalla completa, Escape vuelve. F2 abre diagnóstico fuera de fullscreen.
+7. COPIAR copia estado y eventos; EXPORTAR LOG guarda JSON de sesión.
 
-1. Mantener Estable Debug 2 en el ESP32 y conectarse a su AP PSYCHO.
-2. Cerrar pestañas web PSYCHO para no competir por el único stream.
-3. Abrir PRISMA.exe. URL predeterminada: http://192.168.4.1:81/stream.
-4. CONECTAR. Arranca en ORIGINAL; comprobar RX y estabilidad.
-5. Seleccionar DNET, Eyeballs, DirectML, 128 px, 3 inferencias/s.
-   Si el backend no inicializa, probar CPU manualmente y enviar el log.
-6. Aumentar límite a 30 para medir el máximo de inferencia real.
-   Comparar 96, 128, 160 y 192 px. Mismo modelo y parámetros en las pruebas.
-   0 HOLD = una inferencia y conservar resultado hasta RECALCULAR o cambio neuronal.
-7. Mix regula la mezcla de video y salida, Feedback y Zoom afectan la entrada de inferencia.
-8. F11 o doble clic = pantalla completa; Escape o F11 para volver.
-9. EXPORTAR LOG: enviar JSON. RX = JPEG recibidos; DNET = Run completados;
-   PAINT = eventos de dibujo de la interfaz, no FPS físicos de pantalla.
-   Run incluye preparación/sincronización/copia de salida ONNX Runtime; Total incluye decodificación.
-10. DESCONECTAR antes de cerrar; reconexión manual.
-
-Módulos: Prisma.Camera.dll, Prisma.DreamNet.dll, Prisma.Effects.dll, PRISMA.exe + PRISMA.dll.
-Backend inicial ORT DirectML D3D12 con fallback por operador permitido y CPU de referencia.
-No afirma que toda operación esté ejecutándose en GPU. Pendiente perfilado por nodo y benchmark en Iris Xe.
-Compositor GDI+ inicial (no zero-copy, ni animación STATIC2, ni octavas/color preservation todavía).
-Modelos convertidos sin reentrenamiento desde DNW fijado bbc1049, comparados contra referencia NumPy.
-Uso personal/experimental; verificar licencia de pesos antes de distribuir públicamente.
-El runtime .NET se incluye. En caso de error de DLL de Visual C++, revisar runtime x64 de Microsoft.
+RX: JPEG recibidos; INFERENCE: ejecuciones terminadas; PAINT: eventos de dibujo, no refresh físico.
+OUT applied: salidas aplicadas al visor. Delta RGB: diferencia media entre entrada original y salida neuronal.
+Run: duración de ejecución ORT con copia de salida. Total incluye preparación; no es tiempo GPU puro.
+Local latency: tiempo desde llegada JPEG a resultado (no latencia sensor-a-pantalla).
+CPU y RAM son del proceso; no se mide aún GPU utilization ni timestamps GPU.
+Modelos originales convertidos a ONNX en CI, sin reentrenar; conservar DLLs y carpeta models.
+Presentación inicial GDI+, host WinForms, DLLs administradas y ORT nativo. No incluye animación STATIC2,
+render D3D11, ABI C, multi-appliance, ni Composition workspace: permanecen pendientes.
