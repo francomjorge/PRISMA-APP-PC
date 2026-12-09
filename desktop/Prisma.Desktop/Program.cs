@@ -54,7 +54,7 @@ internal static class Program
         var tests=new List<object>();
         Endpoint.SelfTest();
         Images.SamplingSelfTest();
-        TemporalStability.SelfTest();MotionAlignment.SelfTest();SubpixelAlignment.SelfTest();RegionalAlignment.SelfTest();
+        TemporalStability.SelfTest();MotionAlignment.SelfTest();SubpixelAlignment.SelfTest();RegionalAlignment.SelfTest();AdaptiveTemporal.SelfTest();
         AdaptiveFluid.SelfTest();
         ResourceBus.SelfTest();
         CompositionView.SelfTest();
@@ -94,16 +94,16 @@ internal static class Program
         },cts.Token);
         int frames=0;using(var camera=new MjpegClient())await foreach(var b in camera.Frames(new Uri($"http://127.0.0.1:{port}/stream"),cts.Token)){if(!b.SequenceEqual(jpeg))throw new IOException("JPEG alterado");frames++;}
         await server;if(frames!=2)throw new IOException("MJPEG self-test: "+frames);
-        return new{build="DESKTOP06-R19",pass=true,models=tests,mjpegFrames=frames};
+        return new{build="DESKTOP06-R20",pass=true,models=tests,mjpegFrames=frames};
     }
 }
 
 internal sealed record Frame(byte[] Jpeg,long Sequence,long ReceivedAt);
-internal sealed record Result(float[] Pixels,int Width,int Height,string Key,double InferenceMs,double TotalMs,long FrameId,long ReceivedAt,long CompletedAt,double Delta,float Min,float Max,double PrepMs,float Motion,double DetailMs,double UpscaleMs,double MotifMs,float TemporalMotion,float TemporalWeight,double TemporalMs,float MotionX,float MotionY);
-internal sealed record Options(string Model,int Width,int Height,bool Dml,bool AutoFallback,bool Effect,int Rate,float Mix,float Feedback,float Zoom,float[] Controls,int Reset,bool Adaptive,float Detail,int OutputWidth,int OutputHeight,float Refine,float Motif,bool HighQuality,float Temporal,bool AlignMotion,bool Subpixel,bool Regional)
+internal sealed record Result(float[] Pixels,int Width,int Height,string Key,double InferenceMs,double TotalMs,long FrameId,long ReceivedAt,long CompletedAt,double Delta,float Min,float Max,double PrepMs,float Motion,double DetailMs,double UpscaleMs,double MotifMs,float TemporalMotion,float TemporalWeight,double TemporalMs,float MotionX,float MotionY,float EffectiveTemporal);
+internal sealed record Options(string Model,int Width,int Height,bool Dml,bool AutoFallback,bool Effect,int Rate,float Mix,float Feedback,float Zoom,float[] Controls,int Reset,bool Adaptive,float Detail,int OutputWidth,int OutputHeight,float Refine,float Motif,bool HighQuality,float Temporal,bool AlignMotion,bool Subpixel,bool Regional,bool AdaptiveHistory)
 {
     public string SessionKey=>$"{Model}|{Width}x{Height}|{Dml}|{AutoFallback}";
-    public string Key=>SessionKey+"|"+string.Join(",",Controls.Select(v=>v.ToString("R",System.Globalization.CultureInfo.InvariantCulture)))+"|"+Feedback.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Zoom.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Reset+"|"+Detail.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+OutputWidth+"x"+OutputHeight+"|"+Refine.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Motif.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+HighQuality+"|"+Temporal.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+AlignMotion+"|"+Subpixel+"|"+Regional;
+    public string Key=>SessionKey+"|"+string.Join(",",Controls.Select(v=>v.ToString("R",System.Globalization.CultureInfo.InvariantCulture)))+"|"+Feedback.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Zoom.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Reset+"|"+Detail.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+OutputWidth+"x"+OutputHeight+"|"+Refine.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+Motif.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+HighQuality+"|"+Temporal.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+AlignMotion+"|"+Subpixel+"|"+Regional+"|"+AdaptiveHistory;
 }
 internal sealed class MainForm:Form
 {
@@ -112,6 +112,7 @@ internal sealed class MainForm:Form
     readonly Button connect=new(){Text="CONECTAR",AutoSize=true},fullscreen=new(){Text="FULLSCREEN · F11",AutoSize=true},reset=new(){Text="RECALCULAR",AutoSize=true},save=new(){Text="EXPORTAR LOG",AutoSize=true};
     readonly ComboBox model=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=110},backend=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=120},size=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=75},mode=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=100};
     readonly NumericUpDown rate=new(){Minimum=0,Maximum=30,Value=3,Width=55},mix=new(){Minimum=0,Maximum=100,Value=100,Width=55},feedback=new(){Minimum=0,Maximum=75,Value=24,Width=55},zoom=new(){Minimum=98,Maximum=104,Value=102,Width=55};
+    readonly CheckBox adaptiveHistory=new(){Text="Historia temporal adaptativa",Checked=false,AutoSize=true};
     readonly CheckBox regional=new(){Text="Movimiento por regiones (experimental)",Checked=false,AutoSize=true};
     readonly CheckBox subpixel=new(){Text="Movimiento subpíxel (experimental)",Checked=false,AutoSize=true};
     readonly CheckBox alignMotion=new(){Text="Compensar movimiento temporal",Checked=false,AutoSize=true};
@@ -177,7 +178,7 @@ internal sealed class MainForm:Form
     internal async Task StopSession(){closing=true;timer.Stop();await Disconnect();timer.Dispose();self.Dispose();}
     public MainForm()
     {
-        Text="PRISMA PSYCHO CAM · DESKTOP06-R19";
+        Text="PRISMA PSYCHO CAM · DESKTOP06-R20";
         BackColor=Color.FromArgb(13,15,19);ForeColor=Ink;Font=new Font("Segoe UI",10);
         MinimumSize=new Size(780,450);Size=new Size(1180,780);StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;
         model.Items.AddRange(new object[]{"eyeballs","eyeballs-native2","eyeballs-native2-core","eyeballs-native2-encoder","four","pandas","candy","rain-princess"});model.SelectedIndex=0;
@@ -190,7 +191,7 @@ internal sealed class MainForm:Form
         foreach(var b in new[]{connect,demo,fullscreen,debugButton}){Style(b);bar.Controls.Add(b);}
         Heading("01   MOTOR");Add("Modo visual",mode);Add("Modelo neuronal",model);Add("Backend de inferencia",backend);Add("Resolución neuronal / salida (px)",size);sidebar.Controls.Add(highQuality);sidebar.Controls.Add(hdPresentation);sidebar.Controls.Add(scaleLock);Add("Scale Lock · Refinamiento %",refine);Add("Nitidez de motivos %",motif);
         Style(startEffect);startEffect.BackColor=Color.FromArgb(24,90,79);startEffect.Width=250;sidebar.Controls.Add(startEffect);sidebar.Controls.Add(stage);
-        Heading("02   COMPOSICIÓN");Add("Inferencias/s · 0 HOLD",rate);Add("Mezcla %",mix);Add("Feedback %",feedback);Add("Estabilidad temporal %",temporal);sidebar.Controls.Add(alignMotion);sidebar.Controls.Add(subpixel);sidebar.Controls.Add(regional);Add("Zoom %",zoom);Add("Detalle de imagen %",detail);Style(reset);sidebar.Controls.Add(reset);
+        Heading("02   COMPOSICIÓN");Add("Inferencias/s · 0 HOLD",rate);Add("Mezcla %",mix);Add("Feedback %",feedback);Add("Estabilidad temporal %",temporal);sidebar.Controls.Add(alignMotion);sidebar.Controls.Add(subpixel);sidebar.Controls.Add(regional);sidebar.Controls.Add(adaptiveHistory);Add("Zoom %",zoom);Add("Detalle de imagen %",detail);Style(reset);sidebar.Controls.Add(reset);
         Heading("03   CONTROLES DEL MODELO");sidebar.Controls.Add(controls);Heading("04   SESIÓN");Style(save);sidebar.Controls.Add(save);
         sidebar.BackColor=Surface;controls.Padding=new Padding(0);bar.Padding=new Padding(6);status.ForeColor=Accent;
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,304));
@@ -202,7 +203,7 @@ internal sealed class MainForm:Form
         startEffect.Click+=(_,_)=>{resetId++;mode.SelectedItem="DNET";Publish();Event("DNET solicitado manualmente");};
         model.SelectedIndexChanged+=(_,_)=>{LoadControls();Publish();};
         foreach(var c in new[]{backend,size,mode})c.SelectedIndexChanged+=(_,_)=>{if(c==mode)resetId++;Publish();};
-        alignMotion.CheckedChanged+=(_,_)=>Publish();subpixel.CheckedChanged+=(_,_)=>Publish();regional.CheckedChanged+=(_,_)=>Publish();
+        alignMotion.CheckedChanged+=(_,_)=>Publish();subpixel.CheckedChanged+=(_,_)=>Publish();regional.CheckedChanged+=(_,_)=>Publish();adaptiveHistory.CheckedChanged+=(_,_)=>Publish();
         scaleLock.CheckedChanged+=(_,_)=>Publish();
         highQuality.CheckedChanged+=(_,_)=>Publish();
         hdPresentation.CheckedChanged+=(_,_)=>{canvas.HdPresentation=hdPresentation.Checked;canvas.Invalidate();};
@@ -317,7 +318,7 @@ internal sealed class MainForm:Form
         if(initializing)return;
         int ow=int.Parse(size.Text);int oh=Math.Max(64,(int)Math.Round(ow*.75/8)*8);
         int w=scaleLock.Checked&&mode.Text!="ORIGINAL"?Math.Min(128,ow):ow;int h=Math.Max(64,(int)Math.Round(w*.75/8)*8);
-        var o=new Options(model.Text,w,h,backend.Text!="CPU",backend.Text=="Auto (GPU/CPU)",mode.Text!="ORIGINAL",(int)rate.Value,(float)mix.Value/100,(float)feedback.Value/100,(float)zoom.Value/100,modelControls.Select(x=>(float)x.Input.Value).ToArray(),resetId,mode.Text=="AFX",(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)detail.Value/100:0,ow,oh,w<ow?(float)refine.Value/100:0,(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)motif.Value/100:0,highQuality.Checked,(float)temporal.Value/100,alignMotion.Checked,subpixel.Checked,regional.Checked);
+        var o=new Options(model.Text,w,h,backend.Text!="CPU",backend.Text=="Auto (GPU/CPU)",mode.Text!="ORIGINAL",(int)rate.Value,(float)mix.Value/100,(float)feedback.Value/100,(float)zoom.Value/100,modelControls.Select(x=>(float)x.Input.Value).ToArray(),resetId,mode.Text=="AFX",(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)detail.Value/100:0,ow,oh,w<ow?(float)refine.Value/100:0,(mode.Text=="AFX"||(mode.Text=="DNET"&&scaleLock.Checked))?(float)motif.Value/100:0,highQuality.Checked,(float)temporal.Value/100,alignMotion.Checked,subpixel.Checked,regional.Checked,adaptiveHistory.Checked);
         Volatile.Write(ref opts,o);canvas.Effect=o.Effect;canvas.Adaptive=mode.Text=="AFX";timer.Interval=canvas.Adaptive?16:33;canvas.Mix=o.Mix;canvas.HdPresentation=hdPresentation.Checked;canvas.Invalidate();
     }
     void Connect()
@@ -423,7 +424,9 @@ internal sealed class MainForm:Form
                     double detailMs=o.Detail>0?Stopwatch.GetElapsedTime(detailStart).TotalMilliseconds:0;
                     long temporalStart=Stopwatch.GetTimestamp();
                     if(temporalAt!=0&&Stopwatch.GetElapsedTime(temporalAt,f.ReceivedAt).TotalMilliseconds>1500)temporalPrior=temporalSource=null;
-                    var stabilized=RegionalAlignment.Apply(output,temporalPrior,original,temporalSource,o.Width,o.Height,o.Temporal,o.AlignMotion,o.Subpixel,o.Regional);
+                    double intervalMs=temporalAt==0?0:Stopwatch.GetElapsedTime(temporalAt,f.ReceivedAt).TotalMilliseconds;
+                    float effectiveTemporal=AdaptiveTemporal.Strength(o.Temporal,intervalMs,original,temporalSource,o.AdaptiveHistory);
+                    var stabilized=RegionalAlignment.Apply(output,temporalPrior,original,temporalSource,o.Width,o.Height,effectiveTemporal,o.AlignMotion,o.Subpixel,o.Regional);
                     output=stabilized.Pixels;temporalPrior=o.Temporal>0?output:null;temporalSource=o.Temporal>0?original:null;temporalAt=f.ReceivedAt;
                     double temporalMs=o.Temporal>0?Stopwatch.GetElapsedTime(temporalStart).TotalMilliseconds:0;
                     double delta=0;float mn=1,mx=0;for(int i=0;i<output.Length;i++){float v=output[i];delta+=Math.Abs(v-original[i]);mn=Math.Min(mn,v);mx=Math.Max(mx,v);}delta=255*delta/r.pixels.Length;
@@ -437,7 +440,7 @@ internal sealed class MainForm:Form
                     long motifStart=Stopwatch.GetTimestamp();
                     if(o.Motif>0)output=MotifDetail.Apply(output,o.OutputWidth,o.OutputHeight,o.Motif);
                     double motifMs=o.Motif>0?Stopwatch.GetElapsedTime(motifStart).TotalMilliseconds:0;
-                    Volatile.Write(ref result,new Result(output,o.OutputWidth,o.OutputHeight,key,r.milliseconds,Stopwatch.GetElapsedTime(begin).TotalMilliseconds,f.Sequence,f.ReceivedAt,Stopwatch.GetTimestamp(),delta,mn,mx,prep,motion,detailMs,upscaleMs,motifMs,stabilized.Motion,stabilized.Weight,temporalMs,stabilized.X,stabilized.Y));
+                    Volatile.Write(ref result,new Result(output,o.OutputWidth,o.OutputHeight,key,r.milliseconds,Stopwatch.GetElapsedTime(begin).TotalMilliseconds,f.Sequence,f.ReceivedAt,Stopwatch.GetTimestamp(),delta,mn,mx,prep,motion,detailMs,upscaleMs,motifMs,stabilized.Motion,stabilized.Weight,temporalMs,stabilized.X,stabilized.Y,effectiveTemporal));
                     if(changed||lastSeq<0)Event("Salida neuronal válida · delta "+delta.ToString("F2")+" /255 · "+r.milliseconds.ToString("F1")+" ms");
                     engineState=provider+" · salida válida";phase="OUTPUT";Interlocked.Exchange(ref stageAt,Stopwatch.GetTimestamp());
                     Interlocked.Increment(ref inferCount);lastSeq=f.Sequence;lastKey=key;failedKey="";
@@ -466,7 +469,7 @@ internal sealed class MainForm:Form
             stage.Text=phase+"\n"+engineState;stage.ForeColor=phase=="ERROR"?Color.Salmon:Accent;
             status.Text=$"RX {rxFps:F1}  ·  DNET {infFps:F1}  ·  VISOR {paintFps:F1} FPS    |    {streamState}    |    {phase}";
             if(debugVisible){int sel=diagnostics.SelectionStart;diagnostics.Text=DebugText(o,f,r);diagnostics.SelectionStart=Math.Min(sel,diagnostics.TextLength);}
-            samples.Add(new{utc=DateTime.UtcNow,sourceWidth=previewW,sourceHeight=previewH,jpegBytes=f?.Jpeg.Length,outputWidth=r?.Width,outputHeight=r?.Height,viewportWidth=canvas.ClientSize.Width,viewportHeight=canvas.ClientSize.Height,hdPresentation=canvas.HdPresentation,rxFps,infFps,paintFps,paintMs=canvas.LastPaintMs,detailMs=r?.DetailMs,upscaleMs=r?.UpscaleMs,motifMs=r?.MotifMs,temporalMs=r?.TemporalMs,temporalMotion=r?.TemporalMotion,temporalWeight=r?.TemporalWeight,motionX=r?.MotionX,motionY=r?.MotionY,sourceMs=Volatile.Read(ref sourceMs),afx=canvas.Adaptive,motion=canvas.Motion,transition=canvas.NeedsTransitionPaint,decodeMs,kbps,cpuPct,workingSetMiB=self.WorkingSet64/1048576.0,loadMs,phase,provider,shownResults,skippedPreview,skippedInference,runMs=r?.InferenceMs,totalMs=r?.TotalMs,prepMs=r?.PrepMs,delta=r?.Delta,streamState,engineState,lastError,settings=o});
+            samples.Add(new{utc=DateTime.UtcNow,sourceWidth=previewW,sourceHeight=previewH,jpegBytes=f?.Jpeg.Length,outputWidth=r?.Width,outputHeight=r?.Height,viewportWidth=canvas.ClientSize.Width,viewportHeight=canvas.ClientSize.Height,hdPresentation=canvas.HdPresentation,rxFps,infFps,paintFps,paintMs=canvas.LastPaintMs,detailMs=r?.DetailMs,upscaleMs=r?.UpscaleMs,motifMs=r?.MotifMs,temporalMs=r?.TemporalMs,effectiveTemporal=r?.EffectiveTemporal,temporalMotion=r?.TemporalMotion,temporalWeight=r?.TemporalWeight,motionX=r?.MotionX,motionY=r?.MotionY,sourceMs=Volatile.Read(ref sourceMs),afx=canvas.Adaptive,motion=canvas.Motion,transition=canvas.NeedsTransitionPaint,decodeMs,kbps,cpuPct,workingSetMiB=self.WorkingSet64/1048576.0,loadMs,phase,provider,shownResults,skippedPreview,skippedInference,runMs=r?.InferenceMs,totalMs=r?.TotalMs,prepMs=r?.PrepMs,delta=r?.Delta,streamState,engineState,lastError,settings=o});
             if(samples.Count>600)samples.RemoveAt(0);
         }
     }
@@ -487,7 +490,7 @@ internal sealed class MainForm:Form
         var age=f==null?-1:Stopwatch.GetElapsedTime(f.ReceivedAt).TotalMilliseconds;
         var dreamAge=r==null?-1:Stopwatch.GetElapsedTime(r.CompletedAt).TotalMilliseconds;
         var latency=r==null?-1:Stopwatch.GetElapsedTime(r.ReceivedAt,r.CompletedAt).TotalMilliseconds;
-        return $"PRISMA DESKTOP06-R19 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
+        return $"PRISMA DESKTOP06-R20 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
           $"SOURCE {resolvedEndpoint} | {previewW}x{previewH} | {streamState} | {kbps:F0} kbps | connections {Interlocked.Read(ref streamConnections)} / retries {Interlocked.Read(ref streamRetries)}\r\n"+
           $"RX {rxFps:F1} fps ({rxCount}) | INFERENCE {infFps:F1} fps ({inferCount}) | PAINT {paintFps:F1} fps | OUT applied {shownResults}\r\n"+
           $"MODEL {o?.Model} | {o?.Width}x{o?.Height} | OUT {o?.OutputWidth}x{o?.OutputHeight} | {provider} | mode {(o?.Effect==true?(o.Adaptive?"AFX":o.OutputWidth>o.Width?"DNET + SCALE LOCK":"DNET"):"ORIGINAL")} | controls {string.Join(", ",o?.Controls??Array.Empty<float>())}\r\n"+
@@ -496,14 +499,14 @@ internal sealed class MainForm:Form
           $"FRAME AGE {age:F0} ms | DREAM AGE {dreamAge:F0} ms | LOCAL LATENCY {latency:F0} ms | skipped preview {skippedPreview} / inference {skippedInference}\r\n"+
           $"RESULT range [{r?.Min??0:F4}, {r?.Max??0:F4}] | mean RGB delta {r?.Delta??0:F2}/255 | cached result {(canvas.HasDream?"YES":"NO")} | mix {o?.Mix??0:P0}\r\n"+
            $"AFX {(canvas.Adaptive?"ON":"OFF")} | motion {canvas.Motion:F2} | detail {r?.DetailMs??0:F2} ms | upscale {r?.UpscaleMs??0:F2} ms | motif {r?.MotifMs??0:F2} ms | source {Volatile.Read(ref sourceMs):F2} ms | timer {timer.Interval} ms | paint {canvas.LastPaintMs:F2} ms | transition {canvas.NeedsTransitionPaint}\r\n"+
-          $"TEMPORAL {o?.Temporal??0:P0} | motion {r?.TemporalMotion??0:F4} | effective weight {r?.TemporalWeight??0:P0} | align {o?.AlignMotion??false} subpixel {o?.Subpixel??false} regional {o?.Regional??false} shift {r?.MotionX??0:F1},{r?.MotionY??0:F1} px | {r?.TemporalMs??0:F2} ms\r\n"+
+          $"TEMPORAL {o?.Temporal??0:P0} | motion {r?.TemporalMotion??0:F4} | effective weight {r?.TemporalWeight??0:P0} | align {o?.AlignMotion??false} subpixel {o?.Subpixel??false} regional {o?.Regional??false} adaptive {o?.AdaptiveHistory??false} requested/effective {o?.Temporal??0:P0}/{r?.EffectiveTemporal??0:P0} shift {r?.MotionX??0:F1},{r?.MotionY??0:F1} px | {r?.TemporalMs??0:F2} ms\r\n"+
           $"PROCESS CPU {cpuPct:F1}% | RAM {self.WorkingSet64/1048576.0:F0} MiB | GDI+ compositor | GPU duration/utilization not measured\r\n"+
           $"ERROR {lastError}\r\n{failureDetail}\r\n--- EVENTS ---\r\n"+string.Join("\r\n",events.ToArray().Reverse().Take(15));
     }
     void Save()
     {
-        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R19.json"};
-        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R19",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
+        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R20.json"};
+        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R20",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
     }
 }
 internal sealed class View:Control
