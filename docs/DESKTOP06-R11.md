@@ -1,0 +1,2 @@
+# R11 — HD Presentation
+Base R10 verified. Optional HD presentation (default on) uses bicubic sampling, half-pixel offset and mirrored edge extension for live and neural layers. Existing presentation retained when disabled. F2 and JSON report source dimensions, JPEG bytes, actual output and viewport dimensions. Existing CI tests retained; physical image quality not verified. Firmware unchanged. Next: optional advanced neural models before temporal roadmap.
