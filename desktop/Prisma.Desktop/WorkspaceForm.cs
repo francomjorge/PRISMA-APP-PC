@@ -22,7 +22,7 @@ internal sealed class WorkspaceForm : Form
     public WorkspaceForm(string? registryPath=null)
     {
         store=registryPath??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PRISMA","devices.json");
-        Text="PRISMA · DESKTOP05-R1"; Size=new Size(1280,850); MinimumSize=new Size(850,500); KeyPreview=true;
+        Text="PRISMA · DESKTOP05-R2"; Size=new Size(1280,850); MinimumSize=new Size(850,500); KeyPreview=true;
         BackColor=Color.FromArgb(24,29,35); ForeColor=Color.White;
         var add=new Button{Text="+ Appliance",AutoSize=true};
         var close=new Button{Text="Cerrar pestaña",AutoSize=true};
