@@ -58,3 +58,9 @@ DESKTOP02 proves one camera session first. Multi-appliance and composition requi
 
 
 DESKTOP03: Endpoint.Parse normalizes IPv4, DNS/mDNS hostname or explicit HTTP MJPEG URL. BrandMark reproduces the appliance eye in the header. Both live in Program.cs; no inference or camera changes. Endpoint normalization unit assertions run in --self-test. mDNS resolution on actual Windows/LAN remains pending.
+
+## DESKTOP04 actual files
+- `desktop/Prisma.Desktop/WorkspaceForm.cs`: tab host, endpoint registry, session lifetime, workspace smoke test.
+- `desktop/Prisma.Desktop/Program.cs`: existing camera session plus host entry and lifecycle hooks.
+- `.github/workflows/desktop04.yml`: Windows publish and model/UI/workspace checks.
+- `docs/DESKTOP04.md`: implementation scope, limitations and extension guide.
