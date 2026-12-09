@@ -24,6 +24,16 @@ internal static class Program
             catch(Exception e){File.WriteAllText(file,JsonSerializer.Serialize(new{pass=false,error=e.ToString()}));return 1;}
         }
         ApplicationConfiguration.Initialize();
+        if(args.Contains("--self-test-ui")){
+            using var form=new MainForm();
+            int code=1;
+            form.Shown+=async(_,_)=>{
+                object report;
+                try{report=await form.ProbeUi();code=0;}catch(Exception ex){report=new{pass=false,error=ex.ToString()};}
+                File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"self-test-ui.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));form.Close();
+            };
+            Application.Run(form);return code;
+        }
         Application.Run(new MainForm());
         return 0;
     }
@@ -88,7 +98,7 @@ internal sealed class MainForm:Form
     readonly Label stage=new(){AutoSize=true,MaximumSize=new Size(270,0),Font=new Font("Segoe UI",10,FontStyle.Bold)};
     readonly Label headline=new(){Text="P R I S M A   /   P S Y C H O",AutoSize=true,Font=new Font("Segoe UI",16,FontStyle.Bold),Margin=new Padding(8,4,18,4)};
     readonly System.Collections.Concurrent.ConcurrentQueue<string> events=new();
-    string phase="IDLE",provider="—",failureDetail="";
+    volatile string phase="IDLE",provider="—",failureDetail="";
     long stageAt=Stopwatch.GetTimestamp(),receivedBytes,shownResults,skippedPreview,skippedInference;
     double loadMs;
     bool debugVisible;
@@ -112,7 +122,7 @@ internal sealed class MainForm:Form
     Result? result;
     CancellationTokenSource? stop;
     Task? capture,processing;
-    string streamState="Desconectado",engineState="Sin motor",lastError="";
+    volatile string streamState="Desconectado",engineState="Sin motor",lastError="";
     long rxCount,inferCount,shownFrame=-1,shownResult=-1,lastRx,lastInf,lastPaint;
     string shownKey="";
     int resetId;
@@ -157,8 +167,47 @@ internal sealed class MainForm:Form
         save.Click+=(_,_)=>Save();
         KeyDown+=(_,e)=>{if(e.KeyCode==Keys.F11){ToggleFull();e.Handled=true;}else if(e.KeyCode==Keys.F2){ToggleDebug();e.Handled=true;}else if(e.KeyCode==Keys.Escape&&full){ToggleFull();e.Handled=true;}};
         timer.Tick+=(_,_)=>Tick();
-        LoadControls();initializing=false;Publish();timer.Start();
+        LoadControls();initializing=false;Publish();lastCpu=self.TotalProcessorTime;timer.Start();
         FormClosing+=(_,_)=>{closing=true;timer.Stop();stop?.Cancel();};
+    }
+    // Exercise the actual processing task, result mailbox and WinForms presentation with
+    // a deterministic JPEG. Does not require a device or claim DirectML hardware validation.
+    internal async Task<object> ProbeUi()
+    {
+        using var picture=new Bitmap(160,120);
+        using(var g=Graphics.FromImage(picture)){
+            g.Clear(Color.FromArgb(54,91,123));
+            for(int y=0;y<120;y+=12)for(int x=0;x<160;x+=16)
+                using(var brush=new SolidBrush(Color.FromArgb((x*3+y)%256,(x+y*2)%256,(x*2+y*3)%256)))g.FillRectangle(brush,x,y,12,9);
+            g.FillEllipse(Brushes.White,35,20,65,70);
+        }
+        using var ms=new MemoryStream();picture.Save(ms,ImageFormat.Jpeg);
+        stop=new CancellationTokenSource();
+        var ct=stop.Token;
+        backend.SelectedItem="CPU";model.SelectedItem="eyeballs";size.SelectedItem="96";rate.Value=0;feedback.Value=0;mix.Value=100;
+        Volatile.Write(ref latest,new Frame(ms.ToArray(),Interlocked.Increment(ref rxCount),Stopwatch.GetTimestamp()));
+        await Task.Delay(150);
+        if(!canvas.IsHandleCreated||shownFrame<0)throw new Exception("Original frame not delivered");
+        using var original=new Bitmap(canvas.Width,canvas.Height);canvas.DrawToBitmap(original,canvas.ClientRectangle);
+        startEffect.PerformClick();processing=Task.Run(()=>Process(ct));
+        var deadline=Stopwatch.GetTimestamp();
+        while(shownResults==0&&Stopwatch.GetElapsedTime(deadline).TotalSeconds<45){if(phase=="ERROR")throw new Exception(lastError+"\n"+failureDetail);await Task.Delay(50);}
+        if(shownResults==0||!canvas.HasDream)throw new Exception("No neural output reached view: "+phase+" "+lastError);
+        using var output=new Bitmap(canvas.Width,canvas.Height);canvas.DrawToBitmap(output,canvas.ClientRectangle);
+        double delta=0;int n=0;
+        for(int y=0;y<output.Height;y+=7)for(int x=0;x<output.Width;x+=7){
+            var a=original.GetPixel(x,y);var b=output.GetPixel(x,y);
+            delta+=Math.Abs(a.R-b.R)+Math.Abs(a.G-b.G)+Math.Abs(a.B-b.B);n+=3;
+        }
+        delta/=Math.Max(1,n);
+        if(delta<1)throw new Exception("Rendered pixels did not change: "+delta);
+        var r=Volatile.Read(ref result)??throw new Exception("No result");
+        ToggleDebug();await Task.Delay(1100);
+        if(!diagnostics.Text.Contains("mean RGB delta")||!diagnostics.Text.Contains("CPU"))throw new Exception("Live diagnostics missing");
+        using var screen=new Bitmap(ClientSize.Width,ClientSize.Height);
+        DrawToBitmap(screen,ClientRectangle);screen.Save(Path.Combine(AppContext.BaseDirectory,"self-test-ui.png"),ImageFormat.Png);
+        await Disconnect();
+        return new{pass=true,backend="CPU",uiPixelDelta=delta,neuralDelta=r.Delta,inferences=inferCount,applied=shownResults};
     }
     void LoadControls()
     {
@@ -189,7 +238,7 @@ internal sealed class MainForm:Form
     }
     async Task Disconnect()
     {
-        var s=stop;if(s is null)return;s.Cancel();try{await Task.WhenAll(capture??Task.CompletedTask,processing??Task.CompletedTask);}catch(OperationCanceledException){}finally{s.Dispose();stop=null;capture=processing=null;connect.Text="CONECTAR";address.Enabled=true;streamState="Desconectado";engineState="Detenido";}
+        var s=stop;if(s is null)return;s.Cancel();try{await Task.WhenAll(capture??Task.CompletedTask,processing??Task.CompletedTask);}catch(OperationCanceledException){}finally{s.Dispose();stop=null;capture=processing=null;connect.Text="CONECTAR";address.Enabled=true;streamState="Desconectado";Phase("IDLE","Detenido");}
     }
     async Task Capture(Uri uri,CancellationToken ct)
     {
@@ -203,6 +252,7 @@ internal sealed class MainForm:Form
         try{
             while(!ct.IsCancellationRequested){
                 var o=Volatile.Read(ref opts);var f=Volatile.Read(ref latest);
+                if(o?.Effect==true&&f is null&&phase!="WAIT_FRAME")Phase("WAIT_FRAME","DNET solicitado · esperando JPEG");
                 if(o is null||f is null||!o.Effect){if(o?.Effect==false){if(phase!="ORIGINAL")Phase("ORIGINAL","ORIGINAL · sin inferencia");previous=null;lastKey="";failedKey="";}await Task.Delay(20,ct);continue;}
                 string key=o.Key;bool changed=key!=lastKey;
                 if(failedKey==key){await Task.Delay(100,ct);continue;}
@@ -215,7 +265,7 @@ internal sealed class MainForm:Form
                         catch(Exception e)when(o.Dml&&o.AutoFallback){Failure("Inicialización DirectML",e);Phase("CPU_FALLBACK","DirectML falló · probando CPU");engine=new Engine(file,o.Width,o.Height,false);}
                         loadMs=Stopwatch.GetElapsedTime(t).TotalMilliseconds;provider=engine.Provider;sessionKey=o.SessionKey;changed=true;Event("Modelo listo · "+provider+" · "+loadMs.ToString("F1")+" ms");
                     }
-                    if(changed)previous=null;
+                    if(changed){previous=null;lastError=provider=="CPU"&&o.Dml?lastError:"";if(lastError.Length==0)failureDetail="";}
                     if(changed||lastSeq<0)Phase("PREPROCESS","Preparando tensor RGB");
                     previousRun=Stopwatch.GetTimestamp();var begin=previousRun;
                     using var b=Images.Decode(f.Jpeg);var a=Images.ToTensor(b,o.Width,o.Height);var original=(float[])a.Clone();Images.Feedback(a,previous,o.Width,o.Height,o.Feedback,o.Zoom);
@@ -254,7 +304,7 @@ internal sealed class MainForm:Form
             self.Refresh();var cpu=self.TotalProcessorTime;cpuPct=(cpu-lastCpu).TotalMilliseconds/(dt*1000*Environment.ProcessorCount)*100;lastCpu=cpu;
             stage.Text=phase+"\n"+engineState;stage.ForeColor=phase=="ERROR"?Color.Salmon:Accent;
             status.Text=$"RX {rxFps:F1}  ·  DNET {infFps:F1}  ·  VISOR {paintFps:F1} FPS    |    {streamState}    |    {phase}";
-            if(debugVisible)diagnostics.Text=DebugText(o,f,r);
+            if(debugVisible){int sel=diagnostics.SelectionStart;diagnostics.Text=DebugText(o,f,r);diagnostics.SelectionStart=Math.Min(sel,diagnostics.TextLength);}
             samples.Add(new{utc=DateTime.UtcNow,rxFps,infFps,paintFps,decodeMs,kbps,cpuPct,workingSetMiB=self.WorkingSet64/1048576.0,loadMs,phase,provider,shownResults,skippedPreview,skippedInference,runMs=r?.InferenceMs,totalMs=r?.TotalMs,prepMs=r?.PrepMs,delta=r?.Delta,streamState,engineState,lastError,settings=o});
             if(samples.Count>600)samples.RemoveAt(0);
         }
