@@ -1,4 +1,4 @@
-PRISMA PSYCHO CAM / DESKTOP06-R13 · Windows x64
+PRISMA PSYCHO CAM / DESKTOP06-R14 · Windows x64
 ===========================================
 Extraer la carpeta completa, ejecutar PRISMA.exe. No requiere flashear el ESP32.
 Compatible con Estable Debug 2 y LAN02-R2; configurar Wi-Fi desde Web Admin. Cerrar el navegador PSYCHO para no duplicar el stream.
@@ -21,3 +21,5 @@ CPU y RAM son del proceso; no se mide aún GPU utilization ni timestamps GPU.
 Modelos originales convertidos a ONNX en CI, sin reentrenar; conservar DLLs y carpeta models.
 Presentación inicial GDI+, host WinForms, DLLs administradas y ORT nativo. No incluye animación STATIC2,
 render D3D11, ABI C, multi-appliance, ni Composition workspace: permanecen pendientes.
+
+R14: Estabilidad temporal % (0 por defecto). Comparar 0 y 35 con DNET nativo 256, Scale Lock desactivado, misma escena y feedback. F2 muestra movimiento RGB medio, peso efectivo y costo CPU. El historial se descarta al cambiar parámetros o tras pausas mayores a 1.5 s. No compensa desplazamientos espaciales; movimientos locales pueden producir estelas. No altera el feedback neuronal.
