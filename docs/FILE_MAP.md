@@ -64,3 +64,10 @@ DESKTOP03: Endpoint.Parse normalizes IPv4, DNS/mDNS hostname or explicit HTTP MJ
 - `desktop/Prisma.Desktop/Program.cs`: existing camera session plus host entry and lifecycle hooks.
 - `.github/workflows/desktop04.yml`: Windows publish and model/UI/workspace checks.
 - `docs/DESKTOP04.md`: implementation scope, limitations and extension guide.
+
+## DESKTOP05
+- `desktop/Prisma.Desktop/AdaptiveFluid.cs`: per-view transition policy and deterministic tests; extend with confidence and motion analysis.
+- `desktop/Prisma.Desktop/Program.cs`: optional AFX integration, bitmap lifetime and diagnostics.
+- `desktop/Prisma.Desktop/WorkspaceForm.cs`: build label update.
+- `.github/workflows/desktop05.yml`: build and regression tests.
+- `docs/DESKTOP05.md`: implementation limits, performance gates and roadmap.
