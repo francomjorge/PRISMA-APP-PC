@@ -12,10 +12,19 @@ public static class Images
         if(w/h>aspect)w=h*aspect;else h=w/aspect;
         return new RectangleF((size.Width-w)/2,(size.Height-h)/2,w,h);
     }
-    public static float[] ToTensor(Bitmap source,int w,int h)
+    public static float[] ToTensor(Bitmap source,int w,int h,bool highQuality=false)
     {
         using var resized=new Bitmap(w,h,PixelFormat.Format24bppRgb);
-        using(var g=Graphics.FromImage(resized)){g.InterpolationMode=InterpolationMode.HighQualityBilinear;g.DrawImage(source,new RectangleF(0,0,w,h),Crop(source.Size,(float)w/h),GraphicsUnit.Pixel);}
+        using(var g=Graphics.FromImage(resized)){
+            if(highQuality){
+                g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode=PixelOffsetMode.Half;
+                g.CompositingMode=CompositingMode.SourceCopy;
+                using var attr=new ImageAttributes();attr.SetWrapMode(WrapMode.TileFlipXY);
+                var crop=Crop(source.Size,(float)w/h);
+                g.DrawImage(source,new Rectangle(0,0,w,h),crop.X,crop.Y,crop.Width,crop.Height,GraphicsUnit.Pixel,attr);
+            }else{g.InterpolationMode=InterpolationMode.HighQualityBilinear;g.DrawImage(source,new RectangleF(0,0,w,h),Crop(source.Size,(float)w/h),GraphicsUnit.Pixel);}
+        }
         var a=new float[w*h*3];var bits=resized.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);
         try{var row=new byte[w*3];for(int y=0;y<h;y++){Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),row,0,row.Length);for(int x=0;x<w;x++){int p=y*w+x,j=x*3;a[p]=row[j+2]/255f;a[p+w*h]=row[j+1]/255f;a[p+2*w*h]=row[j]/255f;}}}finally{resized.UnlockBits(bits);}return a;
     }
@@ -23,6 +32,14 @@ public static class Images
     {
         var b=new Bitmap(w,h,PixelFormat.Format24bppRgb);var bits=b.LockBits(new Rectangle(0,0,w,h),ImageLockMode.WriteOnly,PixelFormat.Format24bppRgb);
         try{var row=new byte[w*3];for(int y=0;y<h;y++){for(int x=0;x<w;x++){int p=y*w+x,j=x*3;row[j+2]=Byte(a[p]);row[j+1]=Byte(a[p+w*h]);row[j]=Byte(a[p+2*w*h]);}Marshal.Copy(row,0,IntPtr.Add(bits.Scan0,y*bits.Stride),row.Length);}}finally{b.UnlockBits(bits);}return b;
+    }
+    public static void SamplingSelfTest(){
+        using var flat=new Bitmap(32,24);using(var g=Graphics.FromImage(flat))g.Clear(Color.FromArgb(64,128,192));
+        foreach(var (w,h) in new[]{(16,12),(64,48),(32,24),(64,32)}){
+            var tensor=ToTensor(flat,w,h,true);int n=w*h;
+            if(tensor.Length!=3*n||tensor.Any(v=>!float.IsFinite(v)||v<0||v>1))throw new Exception("HQ sample shape/range");
+            for(int i=0;i<n;i++)if(Math.Abs(tensor[i]-64/255f)>2/255f||Math.Abs(tensor[n+i]-128/255f)>2/255f||Math.Abs(tensor[2*n+i]-192/255f)>2/255f)throw new Exception("HQ sample flat color / boundary");
+        }
     }
     static byte Byte(float v)=>(byte)Math.Clamp((int)MathF.Round(v*255),0,255);
     // Inference input feedback, not a full clone of upstream's color/octave pipeline.
