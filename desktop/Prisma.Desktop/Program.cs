@@ -301,6 +301,19 @@ internal sealed class MainForm:Form
         }
         var hdResult=Volatile.Read(ref result);
         if(hdResult?.Key!=hd.Key||hdResult.Width!=512||hdResult.Height!=384||shownKey!=hd.Key)throw new Exception("Native HD output not delivered");
+        scaleLock.Checked=true;
+        var phaseHd=Volatile.Read(ref opts)??throw new Exception("Missing Scale HD settings");
+        if(phaseHd.Width!=512||phaseHd.Height!=384||phaseHd.OutputWidth!=512||phaseHd.PhaseFactor!=2)throw new Exception("Scale HD configuration");
+        var phaseDeadline=Stopwatch.StartNew();
+        while(phaseDeadline.Elapsed.TotalSeconds<90){
+            var candidate=Volatile.Read(ref result);
+            if(candidate?.Key==phaseHd.Key&&candidate.Width==512&&candidate.Height==384&&shownKey==phaseHd.Key)break;
+            if(phase=="ERROR")throw new Exception(lastError);
+            await Task.Delay(50);
+        }
+        var phaseResult=Volatile.Read(ref result);
+        if(phaseResult?.Key!=phaseHd.Key||shownKey!=phaseHd.Key||phaseResult.Width!=512||phaseResult.Height!=384)throw new Exception("Scale HD output not delivered");
+        scaleLock.Checked=false;
         await Disconnect();
         long beforeDemo=rxCount;StartDemo();var demoDeadline=Stopwatch.StartNew();
         while(rxCount<beforeDemo+3&&demoDeadline.Elapsed.TotalSeconds<10)await Task.Delay(50);
