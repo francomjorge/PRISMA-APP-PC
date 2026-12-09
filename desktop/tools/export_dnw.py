@@ -26,9 +26,18 @@ def unpack(op,gpu):
     weights=gpu[a:a+k*k*pi*po].reshape(k,k,pi,po)[:,:,:ic,:oc].transpose(3,2,0,1).copy()
     b=op['biasOffset']*4
     return weights,gpu[b:b+oc].copy()
-def export(path,target,dilation=1):
-    model_name=path.stem if dilation==1 else path.stem+'-native2'
+def export(path,target,dilation=1,profile='all'):
+    model_name=path.stem if dilation==1 else path.stem+'-native2'+('' if profile=='all' else '-'+profile)
     header,gpu,cpu=read(path)
+    # Select layers by actual spatial scale, preserving full-resolution decoder detail.
+    level=0; plan={}
+    for op in header['ops']:
+        if op['type']=='conv':
+            selected=profile=='all' or (profile=='core' and level>0 and op['stride']==1) or (profile=='encoder' and op['stride']>1)
+            plan[op['out']]=dilation if selected and op['kernel']>1 else 1
+            if op['stride']>1:level+=1
+        elif op['type']=='resize':level=max(0,level-1)
+    if dilation>1:assert any(d>1 for d in plan.values()),profile
     nodes=[];initializers=[];counter=0
     def const(v):
         nonlocal counter
@@ -50,7 +59,7 @@ def export(path,target,dilation=1):
     for op in header['ops']:
         src,out=op['in'],op['out']
         if op['type']=='conv':
-            weights,bias=unpack(op,gpu);k=op['kernel'];d=dilation if k>1 else 1;r=(k//2)*d
+            weights,bias=unpack(op,gpu);k=op['kernel'];d=plan[op['out']];r=(k//2)*d
             # Browser uses CLAMP_TO_EDGE, not zero or reflection.
             if r:src=node('Pad',[src,const(np.array([0,0,r,r,0,0,r,r],np.int64))],mode='edge')
             value=node('Conv',[src,const(weights),const(bias)],strides=[op['stride']]*2,dilations=[d]*2)
@@ -81,7 +90,7 @@ def export(path,target,dilation=1):
     for op in header['ops']:
         a=v[op['in']]
         if op['type']=='conv':
-            w,b=unpack(op,gpu);k=op['kernel'];d=dilation if k>1 else 1;r=(k//2)*d;s=op['stride']
+            w,b=unpack(op,gpu);k=op['kernel'];d=plan[op['out']];r=(k//2)*d;s=op['stride']
             a=np.pad(a,((0,0),(0,0),(r,r),(r,r)),mode='edge')
             effective=(k-1)*d+1
             view=np.lib.stride_tricks.sliding_window_view(a,(effective,effective),axis=(2,3))[:,:,::s,::s,::d,::d]
@@ -108,10 +117,10 @@ def export(path,target,dilation=1):
     actual=session.run(None,feed)[0];expected=v[header['outputName']]
     err=np.abs(actual-expected);mx=float(err.max());rms=float(np.sqrt(np.mean(err**2)))
     assert np.isfinite(actual).all() and mx<.01 and rms<.002,(path,mx,rms)
-    meta={'name':header['name']+(' Native Scale x2' if dilation>1 else ''),'dilation':dilation,'input':header['inputName'],'output':header['outputName'],'controls':controls,'dnw_sha256':HASHES[path.stem],'validation':{'max':mx,'rms':rms}}
+    meta={'name':header['name']+(' Native Scale x2' if dilation>1 else ''),'dilation':dilation,'profile':profile,'layer_dilations':plan,'input':header['inputName'],'output':header['outputName'],'controls':controls,'dnw_sha256':HASHES[path.stem],'validation':{'max':mx,'rms':rms}}
     (target/(model_name+'.json')).write_text(json.dumps(meta,indent=2),encoding='utf8')
     print('DNW_ONNX_PASS',model_name,mx,rms)
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('source',type=Path);p.add_argument('out',type=Path);args=p.parse_args();args.out.mkdir(parents=True,exist_ok=True)
     for name in HASHES:export(args.source/(name+'.dnw'),args.out)
-    export(args.source/'eyeballs.dnw',args.out,2)
+    for profile in ('all','core','encoder'):export(args.source/'eyeballs.dnw',args.out,2,profile)
