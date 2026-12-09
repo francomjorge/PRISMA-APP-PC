@@ -93,7 +93,7 @@ internal static class Program
         },cts.Token);
         int frames=0;using(var camera=new MjpegClient())await foreach(var b in camera.Frames(new Uri($"http://127.0.0.1:{port}/stream"),cts.Token)){if(!b.SequenceEqual(jpeg))throw new IOException("JPEG alterado");frames++;}
         await server;if(frames!=2)throw new IOException("MJPEG self-test: "+frames);
-        return new{build="DESKTOP06-R12",pass=true,models=tests,mjpegFrames=frames};
+        return new{build="DESKTOP06-R13",pass=true,models=tests,mjpegFrames=frames};
     }
 }
 
@@ -153,6 +153,7 @@ internal sealed class MainForm:Form
     CancellationTokenSource? stop;
     Task? capture,processing;
     volatile string streamState="Desconectado",engineState="Sin motor",lastError="";
+    long streamConnections,streamRetries;
     long rxCount,inferCount,shownFrame=-1,shownResult=-1,lastRx,lastInf,lastPaint;
     string shownKey="";
     int resetId;
@@ -171,7 +172,7 @@ internal sealed class MainForm:Form
     internal async Task StopSession(){closing=true;timer.Stop();await Disconnect();timer.Dispose();self.Dispose();}
     public MainForm()
     {
-        Text="PRISMA PSYCHO CAM · DESKTOP06-R12";
+        Text="PRISMA PSYCHO CAM · DESKTOP06-R13";
         BackColor=Color.FromArgb(13,15,19);ForeColor=Ink;Font=new Font("Segoe UI",10);
         MinimumSize=new Size(780,450);Size=new Size(1180,780);StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;
         model.Items.AddRange(new object[]{"eyeballs","eyeballs-native2","eyeballs-native2-core","eyeballs-native2-encoder","four","pandas","candy","rain-princess"});model.SelectedIndex=0;
@@ -316,6 +317,7 @@ internal sealed class MainForm:Form
     void Connect()
     {
         var uri=Endpoint.Parse(address.Text);
+        Interlocked.Exchange(ref streamConnections,0);Interlocked.Exchange(ref streamRetries,0);
         Volatile.Write(ref latest,null);Volatile.Write(ref result,null);shownFrame=shownResult=-1;shownKey="";previewW=previewH=0;canvas.Clear();lastError=failureDetail="";provider="—";streamState="Conectando…";Phase("WAIT_FRAME","Esperando primer JPEG");resolvedEndpoint=uri.ToString();Event("Conexión "+uri);
         stop=new CancellationTokenSource();var ct=stop.Token;
         connect.Text="DESCONECTAR";address.Enabled=false;demo.Enabled=false;sourceMs=0;
@@ -350,9 +352,34 @@ internal sealed class MainForm:Form
     }
     async Task Capture(Uri uri,CancellationToken ct)
     {
-        try{using var c=new MjpegClient();await foreach(var jpeg in c.Frames(uri,ct)){var n=Interlocked.Increment(ref rxCount);Interlocked.Add(ref receivedBytes,jpeg.Length);Volatile.Write(ref latest,new Frame(jpeg,n,Stopwatch.GetTimestamp()));streamState="MJPEG conectado";}if(!ct.IsCancellationRequested)streamState="Stream finalizado · reconectar";}
-        catch(OperationCanceledException)when(ct.IsCancellationRequested){}
-        catch(Exception e){streamState="Stream interrumpido · reconectar";Failure("MJPEG",e);}
+        int consecutiveFailures=0;
+        while(!ct.IsCancellationRequested){
+            try{
+                using var c=new MjpegClient();
+                bool first=true;
+                await foreach(var jpeg in c.Frames(uri,ct)){
+                    if(first){
+                        first=false;consecutiveFailures=0;
+                        if(Interlocked.Increment(ref streamConnections)>1)Event("MJPEG recuperado · "+uri);
+                    }
+                    var n=Interlocked.Increment(ref rxCount);Interlocked.Add(ref receivedBytes,jpeg.Length);
+                    Volatile.Write(ref latest,new Frame(jpeg,n,Stopwatch.GetTimestamp()));
+                    streamState="MJPEG conectado";
+                }
+                if(ct.IsCancellationRequested)return;
+                throw new EndOfStreamException("El appliance cerró el stream.");
+            }catch(OperationCanceledException)when(ct.IsCancellationRequested){return;}
+            catch(Exception e){
+                if(ct.IsCancellationRequested)return;
+                Interlocked.Increment(ref streamRetries);consecutiveFailures=Math.Min(consecutiveFailures+1,5);
+                int delay=1<<Math.Min(consecutiveFailures-1,3);
+                streamState=$"MJPEG interrumpido · reintento en {delay}s";
+                Failure("MJPEG",e);
+                // Keep last visible frame; reconnect without recreating the inference session.
+                try{await Task.Delay(TimeSpan.FromSeconds(delay),ct);}catch(OperationCanceledException)when(ct.IsCancellationRequested){return;}
+                streamState="Reconectando MJPEG…";
+            }
+        }
     }
     async Task Process(CancellationToken ct)
     {
@@ -449,8 +476,8 @@ internal sealed class MainForm:Form
         var age=f==null?-1:Stopwatch.GetElapsedTime(f.ReceivedAt).TotalMilliseconds;
         var dreamAge=r==null?-1:Stopwatch.GetElapsedTime(r.CompletedAt).TotalMilliseconds;
         var latency=r==null?-1:Stopwatch.GetElapsedTime(r.ReceivedAt,r.CompletedAt).TotalMilliseconds;
-        return $"PRISMA DESKTOP06-R12 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
-          $"SOURCE {resolvedEndpoint} | {previewW}x{previewH} | {streamState} | {kbps:F0} kbps\r\n"+
+        return $"PRISMA DESKTOP06-R13 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
+          $"SOURCE {resolvedEndpoint} | {previewW}x{previewH} | {streamState} | {kbps:F0} kbps | connections {Interlocked.Read(ref streamConnections)} / retries {Interlocked.Read(ref streamRetries)}\r\n"+
           $"RX {rxFps:F1} fps ({rxCount}) | INFERENCE {infFps:F1} fps ({inferCount}) | PAINT {paintFps:F1} fps | OUT applied {shownResults}\r\n"+
           $"MODEL {o?.Model} | {o?.Width}x{o?.Height} | OUT {o?.OutputWidth}x{o?.OutputHeight} | {provider} | mode {(o?.Effect==true?(o.Adaptive?"AFX":o.OutputWidth>o.Width?"DNET + SCALE LOCK":"DNET"):"ORIGINAL")} | controls {string.Join(", ",o?.Controls??Array.Empty<float>())}\r\n"+
           $"VIEW {canvas.ClientSize.Width}x{canvas.ClientSize.Height} | actual output {r?.Width??0}x{r?.Height??0} | JPEG bytes {f?.Jpeg.Length??0} | HD presentation {(canvas.HdPresentation?"ON":"OFF")} | HD input {(o?.HighQuality==true?"ON":"OFF")}\r\n"+
@@ -463,8 +490,8 @@ internal sealed class MainForm:Form
     }
     void Save()
     {
-        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R12.json"};
-        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R12",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
+        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R13.json"};
+        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R13",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
     }
 }
 internal sealed class View:Control
