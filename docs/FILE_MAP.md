@@ -75,3 +75,10 @@ DESKTOP03: Endpoint.Parse normalizes IPv4, DNS/mDNS hostname or explicit HTTP MJ
 ## DESKTOP05-R1
 - Existing AdaptiveFluid.cs, Program.cs and WorkspaceForm.cs: transition weights, inference-aligned motion, redraw gating, paint diagnostics and version label; see DESKTOP05.md.
 - `.github/workflows/desktop05-r1.yml`: separate Windows build and AFX smoke-test pipeline.
+
+## DESKTOP05-R2
+- `desktop/Prisma.Effects/AdaptiveDetail.cs`: pure CHW residual, worker-owned output, bounded edge policy and unit tests.
+- `desktop/Prisma.Effects/ProceduralSource.cs`: per-worker deterministic animated reference source, bounded buffers, JPEG output and tests; extend with native texture resource later.
+- `desktop/Prisma.Desktop/Program.cs`: opt-in detail parameter, local source session lifecycle, diagnostics, UI smoke tests.
+- `desktop/Prisma.Desktop/WorkspaceForm.cs`: version label.
+- `.github/workflows/desktop05-r2.yml`: build and regression checks.
