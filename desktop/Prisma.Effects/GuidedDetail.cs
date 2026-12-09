@@ -7,13 +7,15 @@ public static class GuidedDetail
     {
         var output=StructureLock.Resize(styled,w,h,ow,oh);
         if(strength<=0||(w==ow&&h==oh))return output;
+        // Keep RGB arithmetic order unchanged for the residual itself; avoid redundant modulo in traversal.
         var low=StructureLock.Resize(sourceLow,w,h,ow,oh);
         int n=ow*oh;
         strength=Math.Clamp(strength,0,1);
-        for(int i=0;i<n;i++){
+        for(int row=0;row<oh;row++)for(int x=0;x<ow;x++){
+            int i=row*ow+x;
             float residual=.299f*(sourceHigh[i]-low[i])+.587f*(sourceHigh[n+i]-low[n+i])+.114f*(sourceHigh[2*n+i]-low[2*n+i]);
             float y=.299f*output[i]+.587f*output[n+i]+.114f*output[2*n+i];
-            int x=i%ow,j=x+1<ow?i+1:i,k=i+ow<n?i+ow:i;
+            int j=x+1<ow?i+1:i,k=row+1<oh?i+ow:i;
             float edge=Math.Max(Math.Abs(output[i]-output[j]),Math.Abs(output[i]-output[k]));
             float gain=strength*(.25f+.75f*Math.Clamp(edge*8,0,1))*Math.Clamp(Math.Min(y,1-y)*8,0,1);
             float d=Math.Clamp(residual,-.075f,.075f)*gain;
