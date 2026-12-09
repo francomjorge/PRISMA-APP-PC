@@ -34,7 +34,7 @@ internal static class MotionAlignment
             var old=TemporalStability.Apply(current,prior,source,priorSource,strength);return (old.Pixels,old.Motion,old.Weight,0,0);
         }
         var m=Estimate(source,priorSource,w,h);
-        if(m.X==0&&m.Y==0){var old=TemporalStability.Apply(current,prior,source,priorSource,strength);return (old.Pixels,old.Motion,old.Weight,0,0);}
+        // Even without accepted translation, reject local changes instead of blending globally.
         float weight=Math.Clamp(strength,0,.75f)*Math.Clamp(1-m.Error/.12f,0,1);
         if(weight<=0)return (current,m.Error,0,m.X,m.Y);
         int plane=w*h;var output=(float[])current.Clone();
@@ -43,6 +43,14 @@ internal static class MotionAlignment
             int a=y*w+x,b=py*w+px;
             float residual=0;for(int c=0;c<3;c++)residual+=Math.Abs(source[c*plane+a]-priorSource[c*plane+b])/3;
             float local=weight*Math.Clamp(1-residual/.15f,0,1);
+            // Reject a one-pixel neighborhood around changed regions to reduce edge ghosts.
+            for(int yy=Math.Max(0,y-1);yy<=Math.Min(h-1,y+1)&&local>0;yy++)
+            for(int xx=Math.Max(0,x-1);xx<=Math.Min(w-1,x+1)&&local>0;xx++){
+                int qx=xx+m.X,qy=yy+m.Y;if(qx<0||qx>=w||qy<0||qy>=h)continue;
+                int aa=yy*w+xx,bb=qy*w+qx;float rr=0;
+                for(int c=0;c<3;c++)rr+=Math.Abs(source[c*plane+aa]-priorSource[c*plane+bb])/3;
+                local=Math.Min(local,weight*Math.Clamp(1-rr/.15f,0,1));
+            }
             for(int c=0;c<3;c++){int i=c*plane+a;output[i]=current[i]+(prior[c*plane+b]-current[i])*local;}
         }
         return (output,m.Error,weight,m.X,m.Y);
@@ -55,6 +63,10 @@ internal static class MotionAlignment
         var a=Apply(neural,old,source,prior,w,h,.5f,true);
         if(Math.Abs(a.Pixels[10*w+10]-.5f)>1e-6||a.Pixels[0]!=.2f||a.Pixels.Any(v=>!float.IsFinite(v)||v<0||v>1))throw new Exception("Motion warp");
         if(!ReferenceEquals(Apply(neural,old,source,prior,w,h,0,true).Pixels,neural))throw new Exception("Motion bypass");
+        var flat=new float[3*p];var changed=(float[])flat.Clone();
+        for(int c=0;c<3;c++)changed[c*p+10*w+10]=1;
+        var local=Apply(neural,old,changed,flat,w,h,.5f,true);
+        if(local.X!=0||local.Y!=0||local.Pixels[10*w+10]!=.2f||local.Pixels[10*w+11]!=.2f||local.Pixels[5*w+5]<.49f)throw new Exception("Motion local rejection");
         var b=Apply(neural,old,source,prior,w,h,.5f,false);var legacy=TemporalStability.Apply(neural,old,source,prior,.5f);
         if(!b.Pixels.SequenceEqual(legacy.Pixels)||b.Weight!=legacy.Weight)throw new Exception("Motion legacy");
     }
