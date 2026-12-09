@@ -61,15 +61,16 @@ internal static class Program
         GuidedDetail.SelfTest();
         MotifDetail.SelfTest();
         ProceduralSource.SelfTest();
-        foreach(var name in new[]{"pandas","four","eyeballs"}){
+        foreach(var name in new[]{"pandas","four","eyeballs","eyeballs-native2"}){
             var path=Path.Combine(AppContext.BaseDirectory,"models",name+".onnx");
-            using var engine=new Engine(path,32,24,false);
-            var rng=new Random(123);var input=Enumerable.Range(0,32*24*3).Select(_=>(float)rng.NextDouble()).ToArray();
+            int tw=name=="eyeballs-native2"?256:32,th=tw*3/4;
+            using var engine=new Engine(path,tw,th,false);
+            var rng=new Random(123);var input=Enumerable.Range(0,tw*th*3).Select(_=>(float)rng.NextDouble()).ToArray();
             var c=engine.Info.Controls.Select(x=>x.Min+.37f*(x.Max-x.Min)).ToArray();
             var r=engine.Run(input,c);
-            using var b=Images.FromTensor(r.pixels,32,24);
-            var back=Images.ToTensor(b,32,24);
-            if(back.Length!=input.Length||r.pixels.Min()<-.001||r.pixels.Max()>1.001)throw new Exception("Salida inválida: "+name);
+            using var b=Images.FromTensor(r.pixels,tw,th);
+            var back=Images.ToTensor(b,tw,th);
+            if(r.pixels.Length!=input.Length||r.pixels.Any(v=>!float.IsFinite(v))||back.Length!=input.Length||r.pixels.Min()<-.001||r.pixels.Max()>1.001)throw new Exception("Salida inválida: "+name);
             tests.Add(new{model=name,ms=r.milliseconds,range=new[]{r.pixels.Min(),r.pixels.Max()},pass=true});
         }
         // Multipart reader: two valid JPEGs over a local fragmented connection.
@@ -91,7 +92,7 @@ internal static class Program
         },cts.Token);
         int frames=0;using(var camera=new MjpegClient())await foreach(var b in camera.Frames(new Uri($"http://127.0.0.1:{port}/stream"),cts.Token)){if(!b.SequenceEqual(jpeg))throw new IOException("JPEG alterado");frames++;}
         await server;if(frames!=2)throw new IOException("MJPEG self-test: "+frames);
-        return new{build="DESKTOP06-R5",pass=true,models=tests,mjpegFrames=frames};
+        return new{build="DESKTOP06-R7",pass=true,models=tests,mjpegFrames=frames};
     }
 }
 
@@ -167,10 +168,10 @@ internal sealed class MainForm:Form
     internal async Task StopSession(){closing=true;timer.Stop();await Disconnect();timer.Dispose();self.Dispose();}
     public MainForm()
     {
-        Text="PRISMA PSYCHO CAM · DESKTOP06-R5";
+        Text="PRISMA PSYCHO CAM · DESKTOP06-R7";
         BackColor=Color.FromArgb(13,15,19);ForeColor=Ink;Font=new Font("Segoe UI",10);
         MinimumSize=new Size(780,450);Size=new Size(1180,780);StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;
-        model.Items.AddRange(new object[]{"eyeballs","four","pandas"});model.SelectedIndex=0;
+        model.Items.AddRange(new object[]{"eyeballs","eyeballs-native2","four","pandas"});model.SelectedIndex=0;
         backend.Items.AddRange(new object[]{"Auto (GPU/CPU)","DirectML","CPU"});backend.SelectedIndex=0;backend.Width=250;
         size.Items.AddRange(new object[]{"64","96","128","160","192","256"});size.SelectedItem="128";
         mode.Items.AddRange(new object[]{"ORIGINAL","DNET","AFX"});mode.SelectedIndex=0;
@@ -431,7 +432,7 @@ internal sealed class MainForm:Form
         var age=f==null?-1:Stopwatch.GetElapsedTime(f.ReceivedAt).TotalMilliseconds;
         var dreamAge=r==null?-1:Stopwatch.GetElapsedTime(r.CompletedAt).TotalMilliseconds;
         var latency=r==null?-1:Stopwatch.GetElapsedTime(r.ReceivedAt,r.CompletedAt).TotalMilliseconds;
-        return $"PRISMA DESKTOP06-R5 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
+        return $"PRISMA DESKTOP06-R7 | {DateTime.Now:HH:mm:ss} | {phase} ({Stopwatch.GetElapsedTime(Interlocked.Read(ref stageAt)).TotalSeconds:F1}s)\r\n"+
           $"SOURCE {resolvedEndpoint} | {previewW}x{previewH} | {streamState} | {kbps:F0} kbps\r\n"+
           $"RX {rxFps:F1} fps ({rxCount}) | INFERENCE {infFps:F1} fps ({inferCount}) | PAINT {paintFps:F1} fps | OUT applied {shownResults}\r\n"+
           $"MODEL {o?.Model} | {o?.Width}x{o?.Height} | OUT {o?.OutputWidth}x{o?.OutputHeight} | {provider} | mode {(o?.Effect==true?(o.Adaptive?"AFX":o.OutputWidth>o.Width?"DNET + SCALE LOCK":"DNET"):"ORIGINAL")} | controls {string.Join(", ",o?.Controls??Array.Empty<float>())}\r\n"+
@@ -444,8 +445,8 @@ internal sealed class MainForm:Form
     }
     void Save()
     {
-        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R5.json"};
-        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R5",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
+        using var d=new SaveFileDialog{Filter="JSON|*.json",FileName="PRISMA-DESKTOP06-R7.json"};
+        if(d.ShowDialog(this)==DialogResult.OK)try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{build="DESKTOP06-R7",rxCount,inferCount,paintCount=canvas.PaintCount,streamState,engineState,lastError,failureDetail,phase,provider,events=events.ToArray(),diagnosticText=DebugText(Volatile.Read(ref opts),Volatile.Read(ref latest),Volatile.Read(ref result)),samples},new JsonSerializerOptions{WriteIndented=true}));}catch(Exception e){lastError=e.Message;}
     }
 }
 internal sealed class View:Control
