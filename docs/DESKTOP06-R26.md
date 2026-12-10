@@ -1,0 +1,5 @@
+# R26 — independent phase diagnostics
+
+R25 remains the runtime baseline. No model, UI, firmware or runtime changes. Add a deterministic CPU benchmark of native, shared2 and coupled2 for Eyeballs, Four and Pandas at 256×256. Validate shape, finite bounded outputs and repeatability. Record three warm inference samples, median, model bytes, adjacent detail, mixed phase difference and aligned MAE after a two-pixel translation. Translation uses a central crop to reduce boundary effects; global normalization can still affect results. Metrics are proxies, not perceptual scores or physical GPU FPS. CPU timing includes feed construction and output allocation; runner variability precludes performance gates. Existing conversion and Windows self-tests remain unchanged. JSON is packaged with the executable for comparison. No new effect or default change. Next: use measured results and physical F2 diagnostics to target DirectML bottlenecks.
+
+Manual comparison: DNET Eyeballs native 256, Scale Lock off; compare native/shared/coupled on fixed and moving camera, export F2. Compare 512 only after 256. No visual success claimed.
